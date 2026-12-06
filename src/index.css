@@ -1,0 +1,84 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;600;700&family=Oswald:wght@300;400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background: #0a0c0e;
+}
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-mono-hud {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.font-doc {
+  font-family: 'Oswald', 'Inter', sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #101318;
+}
+::-webkit-scrollbar-thumb {
+  background: #2a3140;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4356;
+}
+
+input[type='range'].scrub {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    #2fd4e5 0%,
+    #2fd4e5 var(--scrub-pct, 0%),
+    #232a36 var(--scrub-pct, 0%),
+    #232a36 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+input[type='range'].scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f4f6f8;
+  border: 3px solid #2fd4e5;
+  box-shadow: 0 0 8px rgba(47, 212, 229, 0.5);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+input[type='range'].scrub::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+input[type='range'].scrub::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f4f6f8;
+  border: 3px solid #2fd4e5;
+  cursor: pointer;
+}
