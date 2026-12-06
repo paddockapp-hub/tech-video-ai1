@@ -51,13 +51,15 @@ export const materialSet = {
   }),
   carPaint: new THREE.MeshStandardMaterial({
     color: '#3a3f47',
-    metalness: 0.86,
-    roughness: 0.26,
+    metalness: 0.92,
+    roughness: 0.22,
+    envMapIntensity: 1.2,
   }),
   chrome: new THREE.MeshStandardMaterial({
     color: '#d6dae2',
     metalness: 1.0,
-    roughness: 0.14,
+    roughness: 0.1,
+    envMapIntensity: 1.4,
   }),
 };
 

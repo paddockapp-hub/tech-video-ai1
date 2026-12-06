@@ -86,6 +86,9 @@ function ModelHost({
     if (!modelRef.current) {
       modelRef.current = buildMotif(motif);
       currentMotif.current = motif;
+      modelRef.current.group.traverse((o: any) => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      });
       scene.add(modelRef.current.group);
     }
 
@@ -99,13 +102,17 @@ function ModelHost({
 function Lights() {
   return (
     <>
-      <ambientLight intensity={0.5} />
-      <directionalLight position={[4, 6, 4]} intensity={1.6} />
-      <directionalLight position={[-5, 3, -4]} intensity={0.4} color="#8899bb" />
-      <directionalLight position={[0, 2, -6]} intensity={0.7} color="#2fd4e5" />
-      <pointLight position={[0, -2, 3]} intensity={12} color="#00F0FF" distance={24} />
-      <pointLight position={[2, 2, -2]} intensity={8} color="#FF2A4B" distance={22} />
-      <pointLight position={[-3, 4, 3]} intensity={6} color="#ffe8c4" distance={26} />
+      <ambientLight intensity={0.55} />
+      <directionalLight position={[4, 7, 4]} intensity={1.8} castShadow shadow-mapSize-width={2048} shadow-mapSize-height={2048} />
+      <directionalLight position={[-5, 3, -4]} intensity={0.45} color="#8899bb" />
+      <directionalLight position={[0, 2, -6]} intensity={0.9} color="#2fd4e5" />
+      <pointLight position={[0, -2, 3]} intensity={14} color="#00F0FF" distance={24} />
+      <pointLight position={[2, 2, -2]} intensity={9} color="#FF2A4B" distance={22} />
+      <pointLight position={[-3, 4, 3]} intensity={7} color="#ffe8c4" distance={26} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -2.9, 0]} receiveShadow>
+        <circleGeometry args={[9, 64]} />
+        <meshStandardMaterial color="#0a0c0e" roughness={0.95} metalness={0.05} />
+      </mesh>
     </>
   );
 }
@@ -185,6 +192,7 @@ export default function Stage3D({ script, time, playing, muted }: Stage3DProps) 
         <StageErrorBoundary>
           <Canvas
             dpr={[1, 1.6]}
+            shadows
             gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
             camera={{ fov: portraitFov(9 / 16), position: [5, 3, 5] }}
             style={{ position: 'absolute', inset: 0 }}

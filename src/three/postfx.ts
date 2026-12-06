@@ -30,15 +30,15 @@ export function createPostFx(
     composer.setSize(width, height);
     composer.addPass(new RenderPass(scene, camera));
 
-    const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.5, 0.5, 0.85);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.65, 0.6, 0.8);
     composer.addPass(bloom);
 
     // Cinematic grade: slight contrast lift, a touch of saturation and a cool
     // shadow tint so the car reads against the dark stage.
     const grade = new ShaderPass(ColorCorrectionShader);
-    grade.uniforms.powRGB.value.set(1.12, 1.12, 1.14);
-    grade.uniforms.mulRGB.value.set(1.08, 1.06, 1.02);
-    grade.uniforms.addRGB.value.set(0.012, 0.012, 0.022);
+    grade.uniforms.powRGB.value.set(1.14, 1.14, 1.16);
+    grade.uniforms.mulRGB.value.set(1.1, 1.08, 1.04);
+    grade.uniforms.addRGB.value.set(0.014, 0.014, 0.026);
     composer.addPass(grade);
 
     composer.addPass(new OutputPass());

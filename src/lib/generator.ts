@@ -1,6 +1,6 @@
 import type { EpisodeScript, Scene, Word } from './types';
 
-export const TOTAL_DURATION = 58;
+export const TOTAL_DURATION = 50;
 export const ACT_SPEAK_RATE = 0.145; // seconds per character, tuned for documentary TTS pacing
 
 function hashString(s: string): number {
@@ -189,7 +189,7 @@ function sceneFrom(
 }
 
 /** Lay acts out back to back from their narration length, then stretch the
- * whole run to TOTAL_DURATION so every episode is the same 58 seconds. */
+ * whole run to TOTAL_DURATION so every episode is the same 50 seconds. */
 function layoutScenes(scenes: Scene[]): void {
   let cursor = 0;
   for (const s of scenes) {

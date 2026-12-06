@@ -158,8 +158,10 @@ export async function renderEpisode(
   });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -167,14 +169,24 @@ export async function renderEpisode(
   scene.fog = new THREE.Fog('#0a0c0e', 8, 22);
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
-  keyLight.position.set(4, 6, 4);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+  keyLight.position.set(4, 7, 4);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.camera.near = 0.5;
+  keyLight.shadow.camera.far = 30;
+  keyLight.shadow.camera.left = -8;
+  keyLight.shadow.camera.right = 8;
+  keyLight.shadow.camera.top = 8;
+  keyLight.shadow.camera.bottom = -8;
+  keyLight.shadow.bias = -0.0005;
   scene.add(keyLight);
   const fillLight = new THREE.DirectionalLight(0x8899bb, 0.4);
   fillLight.position.set(-5, 3, -4);
   scene.add(fillLight);
-  const rimLight = new THREE.DirectionalLight(0x2fd4e5, 0.7);
+  const rimLight = new THREE.DirectionalLight(0x2fd4e5, 0.9);
   rimLight.position.set(0, 2, -6);
+  rimLight.castShadow = true;
   scene.add(rimLight);
   const cyanLight = new THREE.PointLight(0x00f0ff, 24, 24);
   cyanLight.position.set(0, -2, 3);
@@ -184,7 +196,23 @@ export async function renderEpisode(
   scene.add(crimsonLight);
 
   const model = buildMotif(opts.script.motif);
+  model.group.traverse((o: any) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
   scene.add(model.group);
+
+  // Ground plane for contact shadows / depth.
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(9, 64),
+    new THREE.MeshStandardMaterial({ color: '#0a0c0e', roughness: 0.95, metalness: 0.05 }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -2.9;
+  ground.receiveShadow = true;
+  scene.add(ground);
 
   const camera = new THREE.PerspectiveCamera(portraitFov(width / height), width / height, 0.1, 100);
   camera.position.set(5, 3, 5);
@@ -248,7 +276,7 @@ export async function renderEpisode(
     codec: 'avc1.640028',
     width,
     height,
-    bitrate: 9_000_000,
+    bitrate: 14_000_000,
     framerate: fps,
     avc: { format: 'avc' },
   };

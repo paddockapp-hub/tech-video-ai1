@@ -251,7 +251,7 @@ export function startScore(opts: ScoreOptions): ScoreHandle | null {
       {
         script: opts.script,
         from: opts.from ?? 0,
-        duration: opts.duration ?? 58,
+        duration: opts.duration ?? 50,
         level,
       },
       ctx.currentTime + 0.02,
