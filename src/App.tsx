@@ -29,6 +29,20 @@ function fmtTime(t: number): string {
 
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
 
+const VOICE_LABEL = {
+  nvidia: 'NVIDIA',
+  openai: 'OPENAI',
+  browser: 'BROWSER',
+  unavailable: 'OFF',
+} as const;
+
+const VOICE_TINT = {
+  nvidia: '#76b900',
+  openai: '#2fd4e5',
+  browser: '#ffb454',
+  unavailable: '#64748b',
+} as const;
+
 export default function App() {
   const [topic, setTopic] = useState('How to build Hellkitten the simple way');
   const [script, setScript] = useState<EpisodeScript | null>(null);
@@ -42,7 +56,7 @@ export default function App() {
   const [libError, setLibError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [clean, setClean] = useState(false);
-  const [voiceMode, setVoiceMode] = useState<'openai' | 'browser' | 'unavailable'>('unavailable');
+  const [voiceMode, setVoiceMode] = useState<keyof typeof VOICE_LABEL>('unavailable');
   const [musicOn, setMusicOn] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [exportRatio, setExportRatio] = useState(0);
@@ -64,7 +78,7 @@ export default function App() {
   const line = scene?.lines[0] ?? null;
 
   useEffect(() => {
-    initVoices().then(() => setVoiceMode(ttsMode()));
+    initVoices().then(async () => setVoiceMode(await ttsMode()));
     listEpisodes()
       .then(setLibrary)
       .catch(() => setLibError('Library is unavailable — generation and exports still work.'));
@@ -334,9 +348,9 @@ export default function App() {
               <span className="hidden items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 font-mono-hud text-[10px] tracking-wider text-slate-400 sm:flex">
                 <span
                   className="inline-block h-1.5 w-1.5 rounded-full"
-                  style={{ background: voiceMode === 'openai' ? '#2fd4e5' : voiceMode === 'browser' ? '#ffb454' : '#64748b' }}
+                  style={{ background: VOICE_TINT[voiceMode] }}
                 />
-                VOICE {voiceMode === 'openai' ? 'OPENAI' : voiceMode === 'browser' ? 'BROWSER' : 'OFF'}
+                VOICE {VOICE_LABEL[voiceMode]}
               </span>
               <button
                 onClick={() => setLibOpen((o) => !o)}

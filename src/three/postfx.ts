@@ -5,11 +5,22 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { ColorCorrectionShader } from 'three/examples/jsm/shaders/ColorCorrectionShader.js';
+import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
+import { FilmPass } from 'three/examples/jsm/postprocessing/FilmPass.js';
 
 export interface PostFx {
   composer: EffectComposer;
   setSize: (width: number, height: number) => void;
   dispose: () => void;
+}
+
+export interface PostFxOptions {
+  /** HDR bloom strength on the emissive parts. */
+  bloom?: number;
+  /** Film grain amount, 0 = clean, 1 = heavy. */
+  grain?: number;
+  /** Per-channel contrast/saturation grade multiplier. */
+  grade?: { pow: [number, number, number]; mul: [number, number, number]; add: [number, number, number] };
 }
 
 /**
@@ -23,6 +34,7 @@ export function createPostFx(
   camera: THREE.Camera,
   width: number,
   height: number,
+  options: PostFxOptions = {},
 ): PostFx | null {
   if (!width || !height || width < 1 || height < 1) return null;
   try {
@@ -30,15 +42,33 @@ export function createPostFx(
     composer.setSize(width, height);
     composer.addPass(new RenderPass(scene, camera));
 
-    const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.65, 0.6, 0.8);
+    // Tight bloom: only the brightest speculars and the emissive accents bleed,
+    // which keeps the metal crisp instead of washing the frame out.
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(width, height),
+      options.bloom ?? 0.65,
+      0.45,
+      0.86,
+    );
     composer.addPass(bloom);
+
+    // Vignette pulls the eye to the subject, the way a shot is lit on set.
+    const vignette = new ShaderPass(VignetteShader);
+    vignette.uniforms.offset.value = 0.92;
+    vignette.uniforms.darkness.value = 0.72;
+    composer.addPass(vignette);
+
+    // Film grain for a documentary look.
+    const film = new FilmPass(options.grain ?? 0.22, false);
+    composer.addPass(film);
 
     // Cinematic grade: slight contrast lift, a touch of saturation and a cool
     // shadow tint so the car reads against the dark stage.
     const grade = new ShaderPass(ColorCorrectionShader);
-    grade.uniforms.powRGB.value.set(1.14, 1.14, 1.16);
-    grade.uniforms.mulRGB.value.set(1.1, 1.08, 1.04);
-    grade.uniforms.addRGB.value.set(0.014, 0.014, 0.026);
+    const g = options.grade;
+    grade.uniforms.powRGB.value.set(...(g?.pow ?? [1.14, 1.14, 1.16]));
+    grade.uniforms.mulRGB.value.set(...(g?.mul ?? [1.1, 1.08, 1.04]));
+    grade.uniforms.addRGB.value.set(...(g?.add ?? [0.014, 0.014, 0.026]));
     composer.addPass(grade);
 
     composer.addPass(new OutputPass());
@@ -53,6 +83,8 @@ export function createPostFx(
       dispose() {
         composer.dispose();
         bloom.dispose();
+        vignette.dispose();
+        film.dispose();
         grade.dispose();
       },
     };

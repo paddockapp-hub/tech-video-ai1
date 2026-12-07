@@ -1,10 +1,13 @@
 /**
  * Narration bridge.
- * 1. OpenAI TTS through the Supabase edge function (when the operator has set
- *    OPENAI_API_KEY) → real MP3 narration.
- * 2. Otherwise the browser's en-US speech engine.
- * 3. Otherwise silent playback with captions.
+ * 1. NVIDIA Magpie TTS through the local /api/tts bridge → real WAV narration.
+ * 2. Otherwise OpenAI TTS through the Supabase edge function (when the operator
+ *    has set OPENAI_API_KEY).
+ * 3. Otherwise the browser's en-US speech engine.
+ * 4. Otherwise silent playback with captions.
  */
+
+import { synthesizeNarration, ttsReady } from './tts';
 
 export interface PhraseSpan {
   text: string;
@@ -12,7 +15,7 @@ export interface PhraseSpan {
   dur: number;
 }
 
-export type TtsMode = 'openai' | 'browser' | 'unavailable';
+export type TtsMode = 'nvidia' | 'openai' | 'browser' | 'unavailable';
 
 export interface SpeakOptions {
   /** Target speaking rate; 1 is natural pace. */
@@ -93,6 +96,22 @@ export function stopAll(): void {
 export async function speak(text: string, options: SpeakOptions = {}): Promise<SpeakHandle> {
   const rate = options.rate ?? 1;
 
+  const narrated = await synthesizeNarration(text);
+  if (narrated) {
+    const url = URL.createObjectURL(narrated);
+    const el = new Audio(url);
+    el.playbackRate = Math.min(Math.max(rate, 0.5), 2);
+    el.play().catch(() => {});
+    return {
+      mode: 'nvidia',
+      stop: () => {
+        el.pause();
+        el.currentTime = 0;
+        URL.revokeObjectURL(url);
+      },
+    };
+  }
+
   const audio = await fetchOpenAiAudio(text);
   if (audio) {
     const url = URL.createObjectURL(audio);
@@ -133,8 +152,9 @@ export async function speak(text: string, options: SpeakOptions = {}): Promise<S
   return { mode: 'unavailable', stop: () => {} };
 }
 
-export function ttsMode(): TtsMode {
+export async function ttsMode(): Promise<TtsMode> {
   if (typeof window === 'undefined') return 'unavailable';
+  if (await ttsReady()) return 'nvidia';
   if ('speechSynthesis' in window && pickEnUsVoice()) return 'browser';
   return 'unavailable';
 }

@@ -1,11 +1,16 @@
 import * as THREE from 'three';
+import { gsap } from 'gsap';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { buildMotif } from '../three/models';
 import { createPostFx } from '../three/postfx';
-import { cameraPoseAt, portraitFov } from '../three/camera';
+import { ACT_ZOOM, cameraPoseAt, portraitFov } from '../three/camera';
 import { TOTAL_DURATION, sceneAt } from '../lib/generator';
+import { lookForTopic } from '../lib/look';
+import { buildBackdrop } from '../three/backdrop';
+import { buildStage, buildStageLights } from '../three/stage';
+import { applyStudioEnv } from '../three/studioEnv';
 import { renderScore } from '../lib/score';
-import { ttsConfig, fetchNarration } from '../lib/tts';
+import { fetchNarration, ttsReady } from '../lib/tts';
 import { paintFrame } from './overlay2d';
 import type { EpisodeScript } from '../lib/types';
 
@@ -64,8 +69,8 @@ function yieldToBrowser(): Promise<void> {
 }
 
 /**
- * Builds the final audio buffer: procedural score (optional) mixed with optional
- * ElevenLabs narration per scene. Returns null when there is nothing to encode.
+ * Builds the final audio buffer: procedural score (optional) mixed with NVIDIA
+ * Magpie narration per scene. Returns null when there is nothing to encode.
  */
 async function buildMixedAudio(
   script: EpisodeScript,
@@ -73,16 +78,30 @@ async function buildMixedAudio(
   music: boolean,
   progress: (ratio: number, phase: string) => void,
 ): Promise<AudioBuffer | null> {
-  const cfg = ttsConfig();
-  const wantMusic = music;
-  const wantTts = cfg !== null;
-  if (!wantMusic && !wantTts) return null;
-
   const length = Math.ceil(SAMPLE_RATE * duration);
   const ctx = new OfflineAudioContext(2, length, SAMPLE_RATE);
 
-  if (wantMusic) {
-    const score = await renderScore(script, duration);
+  // ---- narration (NVIDIA TTS through the local /api/tts bridge) -------------
+  const takes: { at: number; buffer: AudioBuffer; rate: number }[] = [];
+  if (await ttsReady()) {
+    progress(0.02, 'Narrating');
+    for (const scene of script.scenes) {
+      const text = scene.lines?.[0]?.text ?? '';
+      if (!text.trim()) continue;
+      const buffer = await fetchNarration(ctx, text);
+      if (!buffer) continue;
+      // Squeeze (never stretch) the take so it lands inside its own scene.
+      const window = Math.max(scene.duration - 0.25, 1);
+      const rate = Math.min(Math.max(buffer.duration / window, 1), 1.4);
+      takes.push({ at: scene.start + 0.08, buffer, rate });
+    }
+  }
+
+  if (!music && takes.length === 0) return null;
+
+  if (music) {
+    // Duck the bed under the voice so the narration stays intelligible.
+    const score = await renderScore(script, duration, takes.length ? 0.3 : 0.42);
     if (score) {
       const src = ctx.createBufferSource();
       src.buffer = score;
@@ -91,20 +110,14 @@ async function buildMixedAudio(
     }
   }
 
-  if (wantTts && cfg) {
-    progress(0.04, 'Narrating');
-    for (const scene of script.scenes) {
-      const text = scene.lines?.[0]?.text ?? '';
-      if (!text.trim()) continue;
-      const buf = await fetchNarration(ctx, text, cfg);
-      if (!buf) continue;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const gain = ctx.createGain();
-      gain.gain.value = 0.95;
-      src.connect(gain).connect(ctx.destination);
-      src.start(Math.max(0, scene.start));
-    }
+  for (const take of takes) {
+    const src = ctx.createBufferSource();
+    src.buffer = take.buffer;
+    src.playbackRate.value = take.rate;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.92;
+    src.connect(gain).connect(ctx.destination);
+    src.start(Math.min(take.at, duration));
   }
 
   try {
@@ -161,41 +174,23 @@ export async function renderEpisode(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
+  // Topic-specific grade: palette, framing bias and model variant are shared
+  // with the live stage so the MP4 matches the preview frame for frame.
+  const look = lookForTopic(opts.script.topic, opts.script.motif);
+
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0a0c0e');
-  scene.fog = new THREE.Fog('#0a0c0e', 8, 22);
+  scene.background = new THREE.Color(look.bgBottom);
+  scene.fog = new THREE.Fog(look.fog, 18, 70);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
-  keyLight.position.set(4, 7, 4);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(2048, 2048);
-  keyLight.shadow.camera.near = 0.5;
-  keyLight.shadow.camera.far = 30;
-  keyLight.shadow.camera.left = -8;
-  keyLight.shadow.camera.right = 8;
-  keyLight.shadow.camera.top = 8;
-  keyLight.shadow.camera.bottom = -8;
-  keyLight.shadow.bias = -0.0005;
-  scene.add(keyLight);
-  const fillLight = new THREE.DirectionalLight(0x8899bb, 0.4);
-  fillLight.position.set(-5, 3, -4);
-  scene.add(fillLight);
-  const rimLight = new THREE.DirectionalLight(0x2fd4e5, 0.9);
-  rimLight.position.set(0, 2, -6);
-  rimLight.castShadow = true;
-  scene.add(rimLight);
-  const cyanLight = new THREE.PointLight(0x00f0ff, 24, 24);
-  cyanLight.position.set(0, -2, 3);
-  scene.add(cyanLight);
-  const crimsonLight = new THREE.PointLight(0xff2a4b, 14, 22);
-  crimsonLight.position.set(2, 2, -2);
-  scene.add(crimsonLight);
-
-  const model = buildMotif(opts.script.motif);
+  const model = buildMotif(opts.script.motif, {
+    accent: look.accent,
+    alert: look.alert,
+    variant: look.variant,
+    paint: look.paint,
+  });
   model.group.traverse((o: any) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -204,20 +199,26 @@ export async function renderEpisode(
   });
   scene.add(model.group);
 
-  // Ground plane for contact shadows / depth.
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(9, 64),
-    new THREE.MeshStandardMaterial({ color: '#0a0c0e', roughness: 0.95, metalness: 0.05 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -2.9;
-  ground.receiveShadow = true;
-  scene.add(ground);
+  const backdrop = buildBackdrop(look, model.floorY);
+  scene.add(backdrop.group);
 
-  const camera = new THREE.PerspectiveCamera(portraitFov(width / height), width / height, 0.1, 100);
+  // Studio environment (baked softboxes) + hard light rig + topic stage set,
+  // shared verbatim with the live preview. The floor meets the subject's own
+  // lowest point, so nothing floats over the backdrop.
+  const env = applyStudioEnv(renderer, scene, look);
+  const stage = buildStage(look, { floorY: model.floorY, footprint: model.footprint });
+  scene.add(stage.group);
+  const lights = buildStageLights(look);
+  scene.add(lights.group);
+
+  const baseFov = portraitFov(width / height);
+  const camera = new THREE.PerspectiveCamera(baseFov, width / height, 0.1, 100);
   camera.position.set(5, 3, 5);
 
-  const post = createPostFx(renderer, scene, camera, width, height);
+  const post = createPostFx(renderer, scene, camera, width, height, {
+    bloom: look.bloom,
+    grain: look.grain,
+  });
 
   const out = document.createElement('canvas');
   out.width = width;
@@ -236,9 +237,18 @@ export async function renderEpisode(
 
     model.update(current.part, ratio, time);
 
-    const pose = cameraPoseAt(current.camera, ratio, time);
+    const pose = cameraPoseAt(
+      current.camera,
+      ratio,
+      time,
+      look.orbit,
+      model.focus[current.part - 1] ?? null,
+      ACT_ZOOM[current.part] ?? 0.52,
+    );
     camera.position.set(pose.x, pose.y, pose.z);
-    camera.lookAt(0, 0, 0);
+    camera.lookAt(pose.tx, pose.ty, pose.tz);
+    camera.fov = baseFov * pose.fovScale;
+    camera.updateProjectionMatrix();
 
     if (post) post.composer.render();
     else renderer.render(scene, camera);
@@ -298,6 +308,10 @@ export async function renderEpisode(
 
   function cleanup() {
     post?.dispose();
+    backdrop.dispose();
+    stage.dispose();
+    lights.dispose();
+    env.dispose();
     model.group.removeFromParent();
     renderer.dispose();
     renderer.forceContextLoss();

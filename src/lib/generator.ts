@@ -121,6 +121,27 @@ function motifFor(topic: string): string {
   return 'generic';
 }
 
+/** Leading question words and trailing verb/preposition phrases. */
+const LEAD_STOP = /^(why|how|what|when|where|does|do|did|is|are|was|were|can|could|should|would|will|the|a|an)\s+/i;
+const TRAIL_STOP = /^(are|is|was|were|use|uses|used|fail|fails|failed|collapse|collapsed|crack|cracked|survive|survived|survives|defeat|defeated|handle|handles|handled|beat|beats|pass|passed|at|in|on|for|with|from|under|over|against|during|after|before)$/i;
+
+/** Short noun phrase that names what the episode is about. */
+export function subjectOf(topic: string): string {
+  let words = topic
+    .replace(/\s*[—–]\s*.*$/, '')
+    .replace(/[?.!]+$/, '')
+    .replace(/,.*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+
+  while (words.length > 2 && LEAD_STOP.test(words[0])) words = words.slice(1);
+  const stop = words.findIndex((w, i) => i > 0 && TRAIL_STOP.test(w));
+  if (stop > 0) words = words.slice(0, stop);
+  return (words.slice(0, 4).join(' ') || titleFor(topic)).toLowerCase();
+}
+
 function titleFor(topic: string): string {
   const t = topic.trim().replace(/\s+/g, ' ');
   const cleaned = t.replace(/^(the|a|an)\s+/i, '').replace(/[?.!]+$/, '');
@@ -148,6 +169,28 @@ function tagWords(text: string): Word[] {
     if (FIX.includes(bare)) return { w, kind: 'fix' as const };
     return { w };
   });
+}
+
+/** Short, whole-word specimen label for HUD callouts. */
+function specimenLabel(topic: string): string {
+  const words = subjectOf(topic).split(' ');
+  let out = '';
+  for (const w of words) {
+    const next = out ? `${out} ${w}` : w;
+    if (next.length > 22) break;
+    out = next;
+  }
+  return (out || subjectOf(topic).slice(0, 22)).toUpperCase();
+}
+
+/** Deterministic HUD layout nudge so no two topics place callouts the same. */
+function jitterCallouts(callouts: Scene['callouts'], rand: () => number): Scene['callouts'] {
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+  return callouts.map((c) => ({
+    ...c,
+    x: Math.round(clamp(c.x + (rand() - 0.5) * 16, 18, 82)),
+    y: Math.round(clamp(c.y + (rand() - 0.5) * 12, 22, 78)),
+  }));
 }
 
 function capital(s: string) {
@@ -228,6 +271,7 @@ function buildSubject(topic: string): string {
 /** “How to build X the simple way” — a five-step build guide, not a failure story. */
 function generateBuildScript(topic: string): EpisodeScript {
   const name = buildSubject(topic);
+  const rand = mulberry32(hashString(`${topic.toLowerCase()}::build`));
 
   const scenes: Scene[] = [
     sceneFrom(
@@ -309,6 +353,9 @@ function generateBuildScript(topic: string): EpisodeScript {
     ),
   ];
 
+  scenes.forEach((s) => {
+    s.callouts = jitterCallouts(s.callouts, rand);
+  });
   layoutScenes(scenes);
 
   return {
@@ -329,6 +376,7 @@ export function generateScript(topic: string): EpisodeScript {
   const motif = motifFor(topic);
   const M = MOTIF_META[motif];
   const title = titleFor(topic);
+  const specimen = specimenLabel(topic);
   const vals = pickVals(rand);
   const fmt = (v: number) => v.toLocaleString('en-US');
 
@@ -338,7 +386,7 @@ export function generateScript(topic: string): EpisodeScript {
       title,
       `${title.replace(/\?+$/, '')}. One design. One hidden flaw. And everything depends on where the ${M.energy} gathers.`,
       [
-        { x: 50, y: 40, label: `SUBJECT: ${title.toUpperCase()}`, at: 0.6 },
+        { x: 50, y: 40, label: `SPECIMEN: ${specimen}`, at: 0.6 },
         { x: 70, y: 62, label: 'ANALYSIS MODE', at: 4.0 },
       ],
       [
@@ -384,7 +432,7 @@ export function generateScript(topic: string): EpisodeScript {
       `So engineers rebuilt it — and broke it on purpose. The ${M.rig} cycled the ${M.specimen} millions of times. Cycle ${fmt(vals.failCycle)}: crack. Same place, every time. The sharp corner was concentrating the ${M.energy}.`,
       [
         { x: 38, y: 28, label: `RIG: ${M.rig.toUpperCase()}`, at: 1.0 },
-        { x: 60, y: 54, label: 'CRACK ▸ INIT', at: 6.5 },
+        { x: 60, y: 54, label: `CRACK ▸ ${specimen}`, at: 6.5 },
       ],
       [
         { label: 'CYCLES', unit: 'M', min: 0, max: 4 },
@@ -412,6 +460,9 @@ export function generateScript(topic: string): EpisodeScript {
     ),
   ];
 
+  scenes.forEach((s) => {
+    s.callouts = jitterCallouts(s.callouts, rand);
+  });
   layoutScenes(scenes);
 
   return { topic, title, hook: scenes[0].title, part5: scenes[4].title, motif, mode: 'story', scenes };

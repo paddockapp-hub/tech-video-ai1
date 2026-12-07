@@ -1,10 +1,15 @@
-import { Component, useEffect, useRef, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import type { Scene, EpisodeScript } from '../lib/types';
 import { buildMotif, type Scene3D } from './models';
 import { TOTAL_DURATION, sceneAt } from '../lib/generator';
-import { cameraPoseAt, portraitFov } from './camera';
+import { ACT_ZOOM, cameraPoseAt, portraitFov } from './camera';
+import { lookForTopic, type Look } from '../lib/look';
+import { buildBackdrop } from './backdrop';
+import { buildStage, buildStageLights } from './stage';
+import { applyStudioEnv } from './studioEnv';
 import { createPostFx, type PostFx } from './postfx';
+import * as THREE from 'three';
 import HudOverlay from './HudOverlay';
 import CaptionOverlay from './CaptionOverlay';
 
@@ -15,18 +20,21 @@ interface Stage3DProps {
   muted: boolean;
 }
 
-/** Cinematic bloom / tone mapping for the live stage. */
-function PostFX() {
+/** Cinematic bloom / tone mapping for the live stage, graded per topic. */
+function PostFX({ look }: { look: Look }) {
   const { gl, scene, camera, size } = useThree();
   const fx = useRef<PostFx | null>(null);
 
   useEffect(() => {
-    fx.current = createPostFx(gl, scene, camera, size.width, size.height);
+    fx.current = createPostFx(gl, scene, camera, size.width, size.height, {
+      bloom: look.bloom,
+      grain: look.grain,
+    });
     return () => {
       fx.current?.dispose();
       fx.current = null;
     };
-  }, [gl, scene, camera]);
+  }, [gl, scene, camera, look]);
 
   useEffect(() => {
     fx.current?.setSize(size.width, size.height);
@@ -44,103 +52,137 @@ function CameraRig({
   sceneRef,
   progressRef,
   timeRef,
+  orbit,
+  focus,
 }: {
   sceneRef: React.MutableRefObject<Scene>;
   progressRef: React.MutableRefObject<number>;
   timeRef: React.MutableRefObject<number>;
+  orbit: number;
+  focus: THREE.Vector3[] | null;
 }) {
   const { camera } = useThree();
+  const baseFov = useRef((camera as THREE.PerspectiveCamera).fov);
 
   useFrame(() => {
-    const pose = cameraPoseAt(sceneRef.current.camera, progressRef.current, timeRef.current);
+    const part = sceneRef.current.part;
+    const pose = cameraPoseAt(
+      sceneRef.current.camera,
+      progressRef.current,
+      timeRef.current,
+      orbit,
+      focus?.[part - 1] ?? null,
+      ACT_ZOOM[part] ?? 0.52,
+    );
     camera.position.set(pose.x, pose.y, pose.z);
-    camera.lookAt(0, 0, 0);
+    camera.lookAt(pose.tx, pose.ty, pose.tz);
+    const lens = baseFov.current * pose.fovScale;
+    if (Math.abs((camera as THREE.PerspectiveCamera).fov - lens) > 0.001) {
+      (camera as THREE.PerspectiveCamera).fov = lens;
+      (camera as THREE.PerspectiveCamera).updateProjectionMatrix();
+    }
   });
 
   return null;
 }
 
-function ModelHost({
-  motifRef,
+function ModelRuntime({
+  model,
   sceneRef,
   timeRef,
   progressRef,
 }: {
-  motifRef: React.MutableRefObject<string>;
+  model: Scene3D;
   sceneRef: React.MutableRefObject<Scene>;
   timeRef: React.MutableRefObject<number>;
   progressRef: React.MutableRefObject<number>;
 }) {
   const { scene } = useThree();
-  const modelRef = useRef<Scene3D | null>(null);
-  const currentMotif = useRef<string>('');
+
+  useEffect(() => {
+    model.group.traverse((o: any) => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    scene.add(model.group);
+    return () => {
+      scene.remove(model.group);
+    };
+  }, [scene, model]);
 
   useFrame(() => {
-    const motif = motifRef.current;
-
-    if (modelRef.current && motif !== currentMotif.current) {
-      scene.remove(modelRef.current.group);
-      modelRef.current.dispose();
-      modelRef.current = null;
-    }
-    if (!modelRef.current) {
-      modelRef.current = buildMotif(motif);
-      currentMotif.current = motif;
-      modelRef.current.group.traverse((o: any) => {
-        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
-      });
-      scene.add(modelRef.current.group);
-    }
-
     const sc = sceneRef.current;
-    modelRef.current.update(sc.part, progressRef.current, timeRef.current);
+    model.update(sc.part, progressRef.current, timeRef.current);
   });
 
   return null;
 }
 
-function Lights() {
+/**
+ * Studio lighting: baked softbox environment (for metal and clearcoat
+ * reflections) plus the hard three-point rig and the topic's own stage set.
+ */
+function StudioRig({ look, floorY, footprint }: { look: Look; floorY: number; footprint: number }) {
+  const { gl, scene } = useThree();
+  const stage = useMemo(() => buildStage(look, { floorY, footprint }), [look, floorY, footprint]);
+  const lights = useMemo(() => buildStageLights(look), [look]);
+
+  useEffect(() => {
+    const env = applyStudioEnv(gl, scene, look);
+    return () => env.dispose();
+  }, [gl, scene, look]);
+
+  useEffect(() => () => stage.dispose(), [stage]);
+  useEffect(() => () => lights.dispose(), [lights]);
+
   return (
     <>
-      <ambientLight intensity={0.55} />
-      <directionalLight position={[4, 7, 4]} intensity={1.8} castShadow shadow-mapSize-width={2048} shadow-mapSize-height={2048} />
-      <directionalLight position={[-5, 3, -4]} intensity={0.45} color="#8899bb" />
-      <directionalLight position={[0, 2, -6]} intensity={0.9} color="#2fd4e5" />
-      <pointLight position={[0, -2, 3]} intensity={14} color="#00F0FF" distance={24} />
-      <pointLight position={[2, 2, -2]} intensity={9} color="#FF2A4B" distance={22} />
-      <pointLight position={[-3, 4, 3]} intensity={7} color="#ffe8c4" distance={26} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -2.9, 0]} receiveShadow>
-        <circleGeometry args={[9, 64]} />
-        <meshStandardMaterial color="#0a0c0e" roughness={0.95} metalness={0.05} />
-      </mesh>
+      <primitive object={lights.group} />
+      <primitive object={stage.group} />
     </>
   );
 }
 
+/** Topic-tinted gradient dome, horizon glow and floor grid. */
+function BackdropHost({ look, floorY }: { look: Look; floorY: number }) {
+  const { scene } = useThree();
+  useEffect(() => {
+    const backdrop = buildBackdrop(look, floorY);
+    scene.add(backdrop.group);
+    return () => {
+      scene.remove(backdrop.group);
+      backdrop.dispose();
+    };
+  }, [scene, look, floorY]);
+  return null;
+}
+
 /** Big type slam at the top of each act. */
-function TitleSlam({ scene, time, word }: { scene: Scene; time: number; word: string }) {
+function TitleSlam({ scene, time, word, look }: { scene: Scene; time: number; word: string; look: Look }) {
   const local = time - scene.start;
   if (local < 0 || local > 2.4) return null;
   const fade = Math.min(Math.max(local / 0.18, 0), 1) * Math.min(Math.max((2.4 - local) / 0.55, 0), 1);
   if (fade <= 0.01) return null;
 
-  const accent = scene.part === 3 ? '#FF2A4B' : scene.part === 2 ? '#FFB454' : '#00F0FF';
+  const accent = scene.part === 3 ? look.alert : scene.part === 2 ? look.warm : look.accent;
+  const outline = '-3px -3px 0 #0d0f12, 3px -3px 0 #0d0f12, -3px 3px 0 #0d0f12, 3px 3px 0 #0d0f12, 0 3px 0 #0d0f12, 0 -3px 0 #0d0f12, 3px 0 0 #0d0f12, -3px 0 0 #0d0f12, 0 12px 26px rgba(0,0,0,0.5)';
 
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 top-[26%] flex flex-col items-center px-5 text-center"
-      style={{ opacity: fade, transform: `translateY(${(1 - Math.min(local / 0.32, 1)) * 12}px)` }}
+      className="pointer-events-none absolute inset-x-0 top-[20%] flex flex-col items-center px-5 text-center"
+      style={{ opacity: fade, transform: `translateY(${(1 - Math.min(local / 0.32, 1)) * 14}px)` }}
     >
-      <span className="font-mono-hud text-[10px] tracking-[0.3em]" style={{ color: accent }}>
+      <span
+        className="font-doc text-[13px] font-semibold uppercase tracking-[0.14em]"
+        style={{ color: accent, textShadow: outline }}
+      >
         {word} 0{scene.part} · {scene.label}
       </span>
       <span
-        className="font-doc mt-1 text-[34px] font-bold uppercase leading-[1.05] text-white"
-        style={{ textShadow: '0 6px 24px rgba(0,0,0,0.95)' }}
+        className="font-doc mt-1 text-[40px] font-bold uppercase leading-[1.02] text-white"
+        style={{ textShadow: outline }}
       >
         {scene.title}
       </span>
-      <span className="mt-2 h-[3px] w-16 rounded" style={{ background: accent, boxShadow: `0 0 12px ${accent}` }} />
     </div>
   );
 }
@@ -171,15 +213,27 @@ export default function Stage3D({ script, time, playing, muted }: Stage3DProps) 
   const scene = sceneAt(script.scenes, time);
   const progress = Math.min(Math.max((time - scene.start) / Math.max(scene.duration, 0.001), 0), 1);
 
+  const look = useMemo(() => lookForTopic(script.topic, script.motif), [script.topic, script.motif]);
+
+  const model = useMemo(
+    () =>
+      buildMotif(script.motif, {
+        accent: look.accent,
+        alert: look.alert,
+        variant: look.variant,
+        paint: look.paint,
+      }),
+    [script.motif, look],
+  );
+  useEffect(() => () => model.dispose(), [model]);
+
   const sceneRef = useRef<Scene>(scene);
   const progressRef = useRef(progress);
   const timeRef = useRef(time);
-  const motifRef = useRef(script.motif);
 
   sceneRef.current = scene;
   progressRef.current = progress;
   timeRef.current = time;
-  motifRef.current = script.motif;
 
   const line = scene.lines[0] ?? null;
 
@@ -197,17 +251,24 @@ export default function Stage3D({ script, time, playing, muted }: Stage3DProps) 
             camera={{ fov: portraitFov(9 / 16), position: [5, 3, 5] }}
             style={{ position: 'absolute', inset: 0 }}
           >
-            <color attach="background" args={['#0a0c0e']} />
-            <fog attach="fog" args={['#0a0c0e', 8, 22]} />
-            <Lights />
-            <CameraRig sceneRef={sceneRef} progressRef={progressRef} timeRef={timeRef} />
-            <ModelHost
-              motifRef={motifRef}
+            <color attach="background" args={[look.bgBottom]} />
+            <fog attach="fog" args={[look.fog, 18, 70]} />
+            <BackdropHost look={look} floorY={model.floorY} />
+            <StudioRig look={look} floorY={model.floorY} footprint={model.footprint} />
+            <CameraRig
+              sceneRef={sceneRef}
+              progressRef={progressRef}
+              timeRef={timeRef}
+              orbit={look.orbit}
+              focus={model.focus}
+            />
+            <ModelRuntime
+              model={model}
               sceneRef={sceneRef}
               timeRef={timeRef}
               progressRef={progressRef}
             />
-            <PostFX />
+            <PostFX look={look} />
           </Canvas>
         </StageErrorBoundary>
       </div>
@@ -219,9 +280,10 @@ export default function Stage3D({ script, time, playing, muted }: Stage3DProps) 
         act={scene.part}
         motif={script.motif}
         mode={script.mode}
+        look={look}
       />
-      <TitleSlam scene={scene} time={time} word={script.mode === 'build' ? 'STEP' : 'ACT'} />
-      <CaptionOverlay line={line} time={time} />
+      <TitleSlam scene={scene} time={time} word={script.mode === 'build' ? 'STEP' : 'ACT'} look={look} />
+      <CaptionOverlay line={line} time={time} look={look} />
 
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.07] mix-blend-overlay"
@@ -231,19 +293,8 @@ export default function Stage3D({ script, time, playing, muted }: Stage3DProps) 
         }}
       />
 
-      <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2">
-        <span className="rounded bg-black/60 px-1.5 py-0.5 font-mono-hud text-[9px] font-semibold tracking-widest text-red-400">
-          ● REC
-        </span>
-        <span className="rounded bg-black/60 px-1.5 py-0.5 font-mono-hud text-[9px] tracking-widest text-cyan-300">
-          9:16 DOC · 3D
-        </span>
-      </div>
-      <div className="pointer-events-none absolute right-3 top-3 font-mono-hud text-[9px] tracking-widest text-white/40">
-        {fmtTime(time)} / {fmtTime(TOTAL_DURATION)}
-      </div>
       {!playing && (
-        <div className="pointer-events-none absolute bottom-3 right-3 font-mono-hud text-[9px] tracking-widest text-white/30">
+        <div className="pointer-events-none absolute bottom-2 right-3 font-mono-hud text-[9px] tracking-widest text-white/35">
           {muted ? 'MUTED' : 'READY'}
         </div>
       )}

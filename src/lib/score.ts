@@ -30,8 +30,16 @@ interface BedOptions {
   level: number;
 }
 
-const BEAT = 0.5; // 120 bpm
 const SAMPLE_RATE = 48000;
+
+function hashString(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 
 const CHORDS: number[][] = [
   [110, 164.81, 220], // A minor
@@ -51,6 +59,12 @@ function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
 /** Builds the whole score graph into `ctx`, starting at `start` seconds of ctx time. */
 function buildBed(ctx: BaseAudioContext, opts: BedOptions, start: number): GainNode {
   const { script, from, duration, level } = opts;
+
+  // Each topic gets its own key and tempo so the bed never sounds recycled.
+  const seed = hashString(script.topic.toLowerCase());
+  const semitones = ((seed % 9) - 4);
+  const keyShift = Math.pow(2, semitones / 12);
+  const beat = 0.47 + ((seed >>> 9) % 7) * 0.012;
 
   const master = ctx.createGain();
   master.gain.value = 0.0001;
@@ -102,7 +116,7 @@ function buildBed(ctx: BaseAudioContext, opts: BedOptions, start: number): GainN
 
   // ---- act pads ----------------------------------------------------------
   script.scenes.forEach((scene, i) => {
-    const chord = CHORDS[i % CHORDS.length];
+    const chord = CHORDS[i % CHORDS.length].map((f) => f * keyShift);
     const startAt = Math.max(scene.start, from);
     if (startAt > from + duration) return;
 
@@ -158,10 +172,10 @@ function buildBed(ctx: BaseAudioContext, opts: BedOptions, start: number): GainN
     src.stop(t + 0.06);
   };
 
-  for (let b = Math.ceil(from / BEAT) * BEAT; b < from + duration - 0.4; b += BEAT) {
-    const downbeat = Math.round(b / BEAT) % 4 === 0;
+  for (let b = Math.ceil(from / beat) * beat; b < from + duration - 0.4; b += beat) {
+    const downbeat = Math.round(b / beat) % 4 === 0;
     kick(at(b), downbeat ? 0.45 : 0.2);
-    hat(at(b + BEAT / 2), 0.035);
+    hat(at(b + beat / 2), 0.035);
   }
 
   // ---- transitions -------------------------------------------------------
@@ -213,13 +227,17 @@ function buildBed(ctx: BaseAudioContext, opts: BedOptions, start: number): GainN
 }
 
 /** Renders the whole score offline into an AudioBuffer, faster than realtime. */
-export async function renderScore(script: EpisodeScript, duration: number): Promise<AudioBuffer | null> {
+export async function renderScore(
+  script: EpisodeScript,
+  duration: number,
+  level = 0.42,
+): Promise<AudioBuffer | null> {
   if (typeof window === 'undefined' || !window.OfflineAudioContext) return null;
   try {
     const ctx = new OfflineAudioContext(2, Math.ceil(SAMPLE_RATE * duration), SAMPLE_RATE);
     const master = buildBed(
       ctx,
-      { script, from: 0, duration, level: 0.42 },
+      { script, from: 0, duration, level },
       0.05,
     );
     master.connect(ctx.destination);

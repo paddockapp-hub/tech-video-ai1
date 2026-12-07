@@ -1,18 +1,21 @@
 import { useMemo } from 'react';
 import type { Line } from '../lib/types';
 import { chunkAt, chunkWords, timedWords } from '../lib/captions';
-import { CRIMSON, CYAN } from './materials';
+import type { Look } from '../lib/look';
 
 interface CaptionOverlayProps {
   line: Line | null;
   time: number;
+  look: Look;
 }
 
+const OUTLINE = '-3px -3px 0 #0d0f12, 3px -3px 0 #0d0f12, -3px 3px 0 #0d0f12, 3px 3px 0 #0d0f12, 0 3px 0 #0d0f12, 0 -3px 0 #0d0f12, 3px 0 0 #0d0f12, -3px 0 0 #0d0f12, 0 10px 22px rgba(0,0,0,0.55)';
+
 /**
- * Shorts-style captions: 3–4 words at a time, big and kinetic. Only the current
- * chunk is on screen so the viewer never has to read a paragraph.
+ * Shorts captions: four words at a time, heavy uppercase with a thick dark
+ * outline so they read over a bright sky as well as over a dark subject.
  */
-export default function CaptionOverlay({ line, time }: CaptionOverlayProps) {
+export default function CaptionOverlay({ line, time, look }: CaptionOverlayProps) {
   const chunks = useMemo(() => {
     if (!line) return [];
     return chunkWords(timedWords(line), 22, 4);
@@ -36,27 +39,24 @@ export default function CaptionOverlay({ line, time }: CaptionOverlayProps) {
   });
 
   return (
-    <div
-      className="pointer-events-none absolute inset-x-0 bottom-[15%] px-5"
-      style={{ opacity: fade }}
-    >
-      <p className="font-doc mx-auto flex max-w-[92%] flex-wrap items-center justify-center gap-x-[0.3em] gap-y-1 text-center text-[27px] font-bold uppercase leading-tight text-white">
+    <div className="pointer-events-none absolute inset-x-0 bottom-[16%] px-4" style={{ opacity: fade }}>
+      <p className="font-doc mx-auto flex max-w-[94%] flex-wrap items-center justify-center gap-x-[0.28em] gap-y-1 text-center text-[34px] font-bold uppercase leading-[1.05]">
         {found.chunk.map((word, i) => {
           const active = i === activeIndex;
           const past = time >= word.end;
-          const emphasis = word.kind === 'danger' ? CRIMSON : word.kind === 'fix' ? CYAN : null;
+          const emphasis = word.kind === 'danger' ? look.alert : word.kind === 'fix' ? look.accent : null;
 
           return (
             <span
               key={`${found.index}-${i}`}
-              className="inline-block transition-all duration-150"
+              className="inline-block"
               style={{
-                color: emphasis ?? (active ? '#ffffff' : past ? 'rgba(255,255,255,0.86)' : 'rgba(255,255,255,0.52)'),
-                textShadow: active
-                  ? `0 2px 10px rgba(0,0,0,0.95), 0 0 22px ${emphasis ?? 'rgba(255,255,255,0.5)'}`
-                  : '0 2px 10px rgba(0,0,0,0.95)',
-                transform: active ? 'scale(1.05)' : 'scale(1)',
-                opacity: active ? 1 : past ? 0.92 : 0.7,
+                color: emphasis ?? '#ffffff',
+                WebkitTextStroke: '0',
+                textShadow: OUTLINE,
+                transform: active ? 'scale(1.06)' : 'scale(1)',
+                opacity: active ? 1 : past ? 0.95 : 0.75,
+                transition: 'transform 120ms ease-out',
               }}
             >
               {word.text}
