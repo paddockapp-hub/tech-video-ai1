@@ -16,9 +16,9 @@ import { FIELDS, requestPlan, type FieldId } from './lib/scriptPlan';
 import type { Episode, EpisodeScript } from './lib/types';
 
 const ENGINEERING_SAMPLES = [
-  'How to build Hellkitten the simple way',
-  'Why airplane windows are round',
-  'Why the Tacoma Narrows Bridge collapsed',
+  '터보팬 엔진 블레이드 진동 한계',
+  '항공기 창문이 둥근 이유',
+  '고속열차 터널 압력파',
 ];
 
 function fmtTime(t: number): string {
