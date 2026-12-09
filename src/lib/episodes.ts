@@ -6,11 +6,18 @@ function requireClient() {
   return supabase;
 }
 
-export async function saveEpisode(episode: Omit<Episode, 'id' | 'created_at'>): Promise<Episode | null> {
+export async function saveEpisode(
+  episode: Omit<Episode, 'id' | 'created_at'>,
+): Promise<Episode | null> {
   const client = requireClient();
+  const { data: auth } = await client.auth.getUser();
+  const userId = auth.user?.id;
+  if (!userId) throw new Error('로그인이 필요합니다.');
+
   const { data, error } = await client
     .from('episodes')
     .insert({
+      user_id: userId,
       topic: episode.topic,
       title: episode.title,
       motif: episode.motif,
@@ -25,6 +32,9 @@ export async function saveEpisode(episode: Omit<Episode, 'id' | 'created_at'>): 
 
 export async function listEpisodes(): Promise<Episode[]> {
   const client = requireClient();
+  const { data: auth } = await client.auth.getUser();
+  if (!auth.user?.id) return [];
+
   const { data, error } = await client
     .from('episodes')
     .select('*')

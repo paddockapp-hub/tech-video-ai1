@@ -2,7 +2,7 @@ import type { EpisodeScript, Scene } from '../lib/types';
 import { chunkAt, chunkWords, timedWords, type TimedWord } from '../lib/captions';
 import { lookForTopic, type Look } from '../lib/look';
 
-const DISPLAY = '"Oswald", "Inter", system-ui, sans-serif';
+const DISPLAY = '"Oswald", "Noto Sans KR", "Inter", system-ui, sans-serif';
 
 export interface FrameInfo {
   script: EpisodeScript;

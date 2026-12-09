@@ -56,6 +56,17 @@ function pickEnUsVoice(): SpeechSynthesisVoice | null {
   );
 }
 
+/** Browser fallback voice in the language the line is written in. */
+function pickVoiceFor(text: string): { voice: SpeechSynthesisVoice; lang: string } | null {
+  const korean = /[\u3131-\uD79D]/.test(text);
+  if (korean) {
+    const voice = cachedVoices.find((v) => v.lang === 'ko-KR') || cachedVoices.find((v) => v.lang.startsWith('ko'));
+    return voice ? { voice, lang: 'ko-KR' } : null;
+  }
+  const voice = pickEnUsVoice();
+  return voice ? { voice, lang: 'en-US' } : null;
+}
+
 /** Split narration into phrase spans with timing proportional to length. */
 export function phraseSpans(text: string, start: number, dur: number): PhraseSpan[] {
   const parts = text.split(/(?<=[,.;:!?—])\s+/).filter(Boolean);
@@ -131,13 +142,13 @@ export async function speak(text: string, options: SpeakOptions = {}): Promise<S
   }
 
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    const voice = pickEnUsVoice();
-    if (!voice) return { mode: 'unavailable', stop: () => {} };
+    const picked = pickVoiceFor(text);
+    if (!picked) return { mode: 'unavailable', stop: () => {} };
 
     speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voice;
-    utterance.lang = 'en-US';
+    utterance.voice = picked.voice;
+    utterance.lang = picked.lang;
     utterance.rate = Math.min(Math.max(rate, 0.5), 1.6);
     utterance.pitch = 0.95;
     utterance.onerror = () => {};

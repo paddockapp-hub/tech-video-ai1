@@ -1,7 +1,13 @@
-import type { EpisodeScript, Scene, Word } from './types';
+import type { CamPose, EpisodeScript, PartId, Scene, Word } from './types';
 
-export const TOTAL_DURATION = 50;
+export const TOTAL_DURATION = 55;
 export const ACT_SPEAK_RATE = 0.145; // seconds per character, tuned for documentary TTS pacing
+export const HANGUL_SPEAK_RATE = 0.185; // Korean syllables carry more time than Latin letters
+
+/** Seconds per character for the language the narration is written in. */
+export function speakRateFor(text: string): number {
+  return /[\u3131-\uD79D]/.test(text) ? HANGUL_SPEAK_RATE : ACT_SPEAK_RATE;
+}
 
 function hashString(s: string): number {
   let h = 2166136261;
@@ -112,6 +118,13 @@ export const VIRAL_TOPICS: string[] = (() => {
 
 function motifFor(topic: string): string {
   const t = topic.toLowerCase();
+  // Korean topic keywords, so a Korean episode lands on the right 3D set.
+  if (/(터빈|로터|블레이드|압축기|엔진|임펠러|프로펠러|발전기|모터)/.test(t)) return 'turbine';
+  if (/(교량|다리|현수교|사장교|거더|상판|트러스|내진|와류)/.test(t)) return 'bridge';
+  if (/(열차|기차|전동차|터널|레일|철도|고속철|판토그래프|차량)/.test(t)) return 'train';
+  if (/(항공기|비행기|동체|여압|창|날개|제트|재진입|위성|로켓)/.test(t)) return 'fuselage';
+  if (/(배관|파이프|밸브|압력용기|보일러|탱크|유압|댐|저수지|노즐)/.test(t)) return 'pressure';
+  if (/(자동차|엔진오일|구동계|변속기|브레이크|서스펜션|터보차저|클러치|차체)/.test(t)) return 'car';
   if (/(hellcat|hellkitten|cygnet|\bcars?\b|engine swap|swap|\bv8\b|hatchback|sleeper|supercharg|blower|drift|muscle)/.test(t)) return 'car';
   if (/(window|fuselage|aircraft|airplane|aeroplane|aviation|comet|cabin|pressuri|fatigue|jet|plane|halo|f1|cockpit)/.test(t)) return 'fuselage';
   if (/(bridge|resonan|suspension|span|truss|deck|cable|viaduct|earthquake|seismic|narrows|galloping)/.test(t)) return 'bridge';
@@ -208,7 +221,7 @@ function pickVals(rand: () => number) {
 
 /** Estimate spoken duration of a line at documentary pacing. */
 function narrationDur(text: string): number {
-  return text.length * ACT_SPEAK_RATE;
+  return text.length * speakRateFor(text);
 }
 
 function sceneFrom(
@@ -482,4 +495,188 @@ export function activeLine(scenes: Scene[], time: number) {
   }
   const last = scenes[scenes.length - 1];
   return { scene: last, line: last.lines[0] };
+}
+
+// ---------------------------------------------------------------------------
+// LLM plan → episode script
+// ---------------------------------------------------------------------------
+
+/** What the script-gen function returns: a topic and five narrated acts. */
+export interface ScriptPlanAct {
+  label: string;
+  title: string;
+  narration: string;
+}
+
+export interface ScriptPlan {
+  topic: string;
+  title: string;
+  acts: ScriptPlanAct[];
+}
+
+/** Korean HUD vocabulary per 3D set, so labels match the narration. */
+const KO_MOTIF_META: Record<
+  string,
+  {
+    metric: string;
+    unit: string;
+    part: string;
+    rig: string;
+    counter: { label: string; unit: string };
+  }
+> = {
+  turbine: { metric: '진동', unit: 'mm/s', part: '블레이드 루트', rig: '회전 시험대', counter: { label: '시험 회전수', unit: 'rpm' } },
+  bridge: { metric: '상판 변위', unit: 'mm', part: '중앙 경간', rig: '풍동 실험', counter: { label: '반복 하중', unit: '회' } },
+  train: { metric: '압력차', unit: 'kPa', part: '터널 연결부', rig: '터널 시험로', counter: { label: '주행 거리', unit: 'km' } },
+  fuselage: { metric: '여압 응력', unit: 'MPa', part: '창 모서리', rig: '압력 시험 장치', counter: { label: '여압 사이클', unit: '회' } },
+  pressure: { metric: '벽면 응력', unit: 'MPa', part: '노즐 모서리', rig: '파열 시험대', counter: { label: '가압 횟수', unit: '회' } },
+  car: { metric: '부스트', unit: 'psi', part: '엔진 마운트', rig: '다이노 시험', counter: { label: '주행 거리', unit: 'km' } },
+  generic: { metric: '최대 응력', unit: 'MPa', part: '응력 집중부', rig: '피로 시험대', counter: { label: '반복 횟수', unit: '회' } },
+};
+
+const CAMERA_PRESETS: { from: CamPose; to: CamPose }[] = [
+  { from: { r: 7.2, theta: 0.7, phi: 1.25 }, to: { r: 4.8, theta: 1.12, phi: 1.2 } },
+  { from: { r: 7.5, theta: -0.6, phi: 1.3 }, to: { r: 6.2, theta: 0.5, phi: 1.15 } },
+  { from: { r: 7.8, theta: 0.3, phi: 1.35 }, to: { r: 4.2, theta: 1.3, phi: 1.12 } },
+  { from: { r: 8.0, theta: -0.4, phi: 1.2 }, to: { r: 5.4, theta: 0.9, phi: 1.25 } },
+  { from: { r: 8.2, theta: -0.3, phi: 1.3 }, to: { r: 5.8, theta: 0.4, phi: 1.22 } },
+];
+
+const KO_METRIC_RE =
+  /(\d+(?:[.,]\d+)?)\s*(MPa|kPa|GPa|kN|Nm|rpm|Hz|kW|MW|psi|kg|mm|cm|m|t|%|도|배|회|년|개월|시간|초)/g;
+
+/** Numbers with units found in the narration, used as HUD callout text. */
+function koreanMetrics(text: string, limit = 2): string[] {
+  const out: string[] = [];
+  for (const match of text.matchAll(KO_METRIC_RE)) {
+    out.push(`${match[1]}${match[2]}`);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * Turns an LLM plan into the episode the renderer consumes: each act becomes a
+ * scene with its own narration, timed captions, HUD callouts, telemetry and
+ * camera move, then the run is stretched to the standard duration.
+ */
+export function planToScript(plan: ScriptPlan): EpisodeScript {
+  const topic = (plan.topic || plan.title || '공학 이야기').trim();
+  const motif = motifFor(`${topic} ${plan.title ?? ''}`);
+  const M = KO_MOTIF_META[motif] ?? KO_MOTIF_META.generic;
+  const rand = mulberry32(hashString(topic.toLowerCase()));
+  const acts = plan.acts.filter((act) => act && act.narration && act.narration.trim()).slice(0, 5);
+
+  const scenes: Scene[] = acts.map((act, index) => {
+    const part = (Math.min(index + 1, 5) as PartId);
+    const narration = act.narration.replace(/\s+/g, ' ').trim();
+    const dur = narrationDur(narration);
+    const metrics = koreanMetrics(narration);
+    const label = (act.label || `ACT ${part}`).slice(0, 20);
+    const title = (act.title || plan.title || topic).slice(0, 40);
+
+    const callouts = jitterCallouts(
+      [
+        {
+          x: 30 + Math.round(rand() * 12),
+          y: 34 + Math.round(rand() * 12),
+          label: metrics[0] ? `${metrics[0]}` : M.part,
+          at: 0.7,
+        },
+        {
+          x: 56 + Math.round(rand() * 14),
+          y: 58 + Math.round(rand() * 12),
+          label: part === 3 ? `! ${metrics[1] ?? M.part}` : metrics[1] ?? M.rig,
+          at: Math.min(2.6, Math.max(dur - 1.2, 1.2)),
+        },
+      ],
+      rand,
+    );
+
+    return {
+      part,
+      label,
+      title,
+      start: 0,
+      duration: dur,
+      lines: [{ t: 0, dur, text: narration, words: tagWords(narration) }],
+      callouts,
+      telemetry: [
+        { label: M.metric, unit: M.unit, min: 0, max: 100 },
+        { label: '하중', unit: '%', min: 0, max: 100 },
+        { label: '온도', unit: '°C', min: 15, max: 240 },
+      ],
+      camera: CAMERA_PRESETS[index % CAMERA_PRESETS.length],
+      counter:
+        part === 4
+          ? { label: M.counter.label, unit: M.counter.unit, from: 0, to: Math.round(6000 + rand() * 18000) }
+          : null,
+    };
+  });
+
+  layoutScenes(scenes);
+
+  return {
+    topic,
+    title: (plan.title || topic).trim(),
+    hook: scenes[0].title,
+    part5: scenes[scenes.length - 1].title,
+    motif,
+    mode: 'story',
+    scenes,
+  };
+}
+
+/** Sample topics offered in the studio, all Korean and all real hardware. */
+export const KO_SAMPLE_TOPICS = [
+  '터보팬 블레이드의 진동 한계',
+  '현수교 상판의 와류 진동',
+  '항공기 창문이 둥근 이유',
+  '고속열차 터널 압력파',
+  '원자로 냉각재 배관 열피로',
+];
+
+/**
+ * Offline fallback: same five-act shape as the LLM plan, written from templates
+ * so an episode still renders when the script service is unavailable.
+ */
+export function localKoreanScript(topic?: string): EpisodeScript {
+  const picked = (topic && topic.trim()) || KO_SAMPLE_TOPICS[0];
+  const title = picked.replace(/[?.!]+$/, '').slice(0, 26);
+  const plan: ScriptPlan = {
+    topic: picked,
+    title,
+    acts: [
+      {
+        label: '후킹',
+        title,
+        narration: `${title}. 이 부품은 매일 같은 하중을 견딥니다. 문제는 가장 좁은 곳에서 시작됩니다.`,
+      },
+      {
+        label: '한계',
+        title: '설계 범위를 넘는 순간',
+        narration:
+          '운전 조건이 설계 범위를 넘으면 응력이 한 지점에 몰립니다. 하중이 30%만 늘어도 수명은 절반으로 줄어듭니다.',
+      },
+      {
+        label: '파손',
+        title: '균열이 시작되는 곳',
+        narration:
+          '결국 균열이 생깁니다. 눈에 보이지 않는 0.2mm 틈이 반복 하중을 받으며 12만 회 만에 파손으로 이어집니다.',
+      },
+      {
+        label: '원인',
+        title: '재질이 아니라 형상',
+        narration:
+          '원인은 재질이 아니라 형상이었습니다. 날카로운 모서리가 응력을 한 점에 모아 8.5MPa까지 끌어올렸습니다.',
+      },
+      {
+        label: '해결',
+        title: '하중을 나누는 설계',
+        narration:
+          '해법은 더 강한 소재가 아니라 하중을 나누는 설계였습니다. 곡률을 넓히자 응력 집중이 3분의 1로 줄었습니다.',
+      },
+    ],
+  };
+  return planToScript(plan);
 }
