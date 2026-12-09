@@ -116,5 +116,17 @@ export default defineConfig(({ mode }) => {
     optimizeDeps: {
       exclude: ['lucide-react'],
     },
+    build: {
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            three: ['three'],
+            'react-three': ['@react-three/fiber'],
+            react: ['react', 'react-dom'],
+          },
+        },
+      },
+    },
   };
 });
