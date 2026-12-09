@@ -26,7 +26,11 @@ body {
 }
 
 .font-doc {
-  font-family: 'Oswald', 'Inter', sans-serif;
+  font-family: 'Oswald', 'Noto Sans KR', 'Inter', sans-serif;
+}
+
+.font-ko {
+  font-family: 'Noto Sans KR', 'Inter', sans-serif;
 }
 
 ::-webkit-scrollbar {

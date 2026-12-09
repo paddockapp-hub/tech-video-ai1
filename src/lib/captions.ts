@@ -22,7 +22,17 @@ const FIX = [
   'safety', 'evenly', 'survives', 'survive',
 ];
 
+const KO_DANGER = ['파손', '파열', '균열', '붕괴', '좌굴', '과열', '한계', '초과', '실패', '사고', '피로'];
+const KO_FIX = ['분산', '보강', '개선', '해결', '완화', '안정', '늘려', '넓혀', '줄여'];
+
+function koKind(word: string): WordKind | undefined {
+  for (const stem of KO_DANGER) if (word.includes(stem)) return 'danger';
+  for (const stem of KO_FIX) if (word.includes(stem)) return 'fix';
+  return undefined;
+}
+
 export function kindOfWord(raw: string): WordKind | undefined {
+  if (/[\u3131-\uD79D]/.test(raw)) return koKind(raw);
   const bare = raw.toLowerCase().replace(/[^a-z]/g, '');
   if (DANGER.includes(bare)) return 'danger';
   if (FIX.includes(bare)) return 'fix';
@@ -47,7 +57,7 @@ export function timedWords(line: Line): TimedWord[] {
 }
 
 /** Split words into short on-screen chunks — the way a Short is captioned. */
-export function chunkWords(words: TimedWord[], maxChars = 22, maxWords = 4): TimedWord[][] {
+export function chunkWords(words: TimedWord[], maxChars = 22, maxWords = 5): TimedWord[][] {
   const chunks: TimedWord[][] = [];
   let current: TimedWord[] = [];
   let chars = 0;
