@@ -17,14 +17,32 @@ export interface PlanResult {
   source: 'llm';
 }
 
+/** The deployed studio API. It is public and sends CORS headers. */
+const PLATFORM = 'https://tech-video-ai.vercel.app';
+
 /**
- * Asks the `script-gen` edge function for a Korean topic + 5-act script.
- *
- * The function is deployed with `verify_jwt = false`, so the public anon key is
- * enough — no account and no login. Returns null when the functions are not
- * configured, so the caller falls back to the local template writer.
+ * Asks the studio plan API for a Korean topic + 5-act script, then the
+ * `script-gen` edge function. Returns null when both are unavailable, so the
+ * caller falls back to the local template writer.
  */
 export async function requestPlan(field: FieldId, seed?: string): Promise<PlanResult | null> {
+  for (const endpoint of ['/api/studio/plan', `${PLATFORM}/api/studio/plan`]) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ field: field === 'any' ? undefined : field, seed }),
+      });
+      if (!res.ok) continue;
+      const payload = await res.json();
+      const plan = payload?.plan as ScriptPlan | undefined;
+      if (!plan || !Array.isArray(plan.acts) || plan.acts.length < 3) continue;
+      return { plan, source: 'llm' };
+    } catch {
+      // try the next endpoint
+    }
+  }
+
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
   if (!url || !anonKey) return null;
