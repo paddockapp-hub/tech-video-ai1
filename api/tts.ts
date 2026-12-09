@@ -55,7 +55,7 @@ async function readBody(req: NodeRequest): Promise<Record<string, unknown>> {
   const iterator = req[Symbol.asyncIterator];
   if (!iterator) return {};
   const chunks: Uint8Array[] = [];
-  for await (const chunk of iterator.call(req)) chunks.push(chunk);
+  for await (const chunk of req as unknown as AsyncIterable<Uint8Array>) chunks.push(chunk);
   const text = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
   return text ? JSON.parse(text) : {};
 }
