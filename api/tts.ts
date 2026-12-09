@@ -11,8 +11,15 @@
 
 const NIM_TTS_BASE =
   'https://877104f7-e885-42b9-8de8-f6e4c6303969.invocation.api.nvcf.nvidia.com';
-const NIM_TTS_VOICE = 'Magpie-Multilingual.EN-US.Aria';
+const NIM_TTS_VOICE_EN = 'Magpie-Multilingual.EN-US.Aria';
+const NIM_TTS_VOICE_KO = 'Magpie-Multilingual.KO-KR.Aria';
 const MAX_CHARS = 2000;
+
+function pickVoice(text: string): { voice: string; language: string } {
+  return /[\u3131-\uD79D]/.test(text)
+    ? { voice: NIM_TTS_VOICE_KO, language: 'ko-KR' }
+    : { voice: NIM_TTS_VOICE_EN, language: 'en-US' };
+}
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -68,7 +75,7 @@ export default async function handler(req: NodeRequest, res: NodeResponse): Prom
   }
 
   if (req.method === 'GET') {
-    json(res, 200, { ready: true, voice: NIM_TTS_VOICE, language: 'en-US' });
+    json(res, 200, { ready: true, voice: NIM_TTS_VOICE_KO, language: 'ko-KR' });
     return;
   }
 
@@ -85,10 +92,11 @@ export default async function handler(req: NodeRequest, res: NodeResponse): Prom
       return;
     }
 
+    const picked = pickVoice(text);
     const form = new FormData();
     form.set('text', text);
-    form.set('language', String(body.language ?? 'en-US'));
-    form.set('voice', String(body.voice ?? NIM_TTS_VOICE));
+    form.set('language', String(body.language ?? picked.language));
+    form.set('voice', String(body.voice ?? picked.voice));
     form.set('encoding', 'LINEAR_PCM');
     form.set('sample_rate_hz', '44100');
 
