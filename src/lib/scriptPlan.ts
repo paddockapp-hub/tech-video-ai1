@@ -17,15 +17,6 @@ export interface PlanResult {
   source: 'llm';
 }
 
-export const FIELDS: { id: FieldId; label: string }[] = [
-  { id: 'mech', label: '기계·자동차' },
-  { id: 'aero', label: '항공우주' },
-  { id: 'civil', label: '토목·구조' },
-  { id: 'energy', label: '에너지·발전' },
-  { id: 'mfg', label: '제조·소재' },
-  { id: 'semi', label: '반도체·전자' },
-];
-
 /**
  * Asks the `script-gen` edge function for a Korean topic + 5-act script.
  *

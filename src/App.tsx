@@ -5,21 +5,14 @@ import {
   Music2, X, FileText, Video,
 } from 'lucide-react';
 import Stage3D from './three/Stage3D';
-import {
-  generateScript, localKoreanScript, planToScript, sceneAt, TOTAL_DURATION, KO_SAMPLE_TOPICS,
-} from './lib/generator';
+import { sceneAt, TOTAL_DURATION } from './lib/generator';
 import { saveEpisode, listEpisodes, deleteEpisode } from './lib/episodes';
 import { initVoices, speak, stopAll, ttsMode, type SpeakHandle } from './lib/voice';
 import { startScore, type ScoreHandle } from './lib/score';
 import { renderEpisode } from './export/renderVideo';
-import { FIELDS, requestPlan, type FieldId } from './lib/scriptPlan';
+import { type FieldId } from './lib/scriptPlan';
+import { FIELDS, SAMPLE_TOPICS, UI, createScript } from './lib/language';
 import type { Episode, EpisodeScript } from './lib/types';
-
-const ENGINEERING_SAMPLES = [
-  '터보팬 엔진 블레이드 진동 한계',
-  '항공기 창문이 둥근 이유',
-  '고속열차 터널 압력파',
-];
 
 function fmtTime(t: number): string {
   const m = Math.floor(t / 60);
@@ -215,15 +208,14 @@ function Studio() {
       setPlaying(false);
 
       try {
-        if (opts.subject) {
-          applyScript(localKoreanScript(opts.subject), '내 주제');
-        } else {
-          const result = await requestPlan(opts.field ?? field, lastTopicRef.current || undefined);
-          if (result?.plan) applyScript(planToScript(result.plan), 'AI 생성');
-          else applyScript(localKoreanScript(), '템플릿');
-        }
+        const { script: next, source: origin } = await createScript({
+          topic: opts.subject,
+          field: opts.field ?? field,
+          seed: lastTopicRef.current || undefined,
+        });
+        applyScript(next, origin);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '영상을 만들지 못했습니다.');
+        setError(err instanceof Error ? err.message : UI.errorBuild);
       } finally {
         setBusy(false);
       }
@@ -247,7 +239,7 @@ function Studio() {
       setLibrary(await listEpisodes());
       setLibError(null);
     } catch {
-      setError('에피소드를 저장하지 못했습니다. 다시 시도해 주세요.');
+      setError(UI.errorSave);
     } finally {
       setSaving(false);
     }
@@ -258,7 +250,7 @@ function Studio() {
       await deleteEpisode(id);
       setLibrary((lib) => lib.filter((e) => e.id !== id));
     } catch {
-      setError('삭제하지 못했습니다.');
+      setError(UI.errorDelete);
     }
   };
 
@@ -324,7 +316,7 @@ function Studio() {
       setExportInfo(`${name} · ${(result.blob.size / 1_000_000).toFixed(1)} MB`);
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
-      setError(message === 'cancelled' ? '내보내기를 취소했습니다.' : '내보내기에 실패했습니다. 이 탭을 앞에 두고 다시 시도해 주세요.');
+      setError(message === 'cancelled' ? UI.errorExportCancel : UI.errorExportFail);
     } finally {
       setExporting(false);
     }
@@ -356,7 +348,7 @@ function Studio() {
               <div>
                 <div className="font-doc text-lg font-medium tracking-wide">FORGE</div>
                 <div className="font-mono-hud text-[10px] tracking-widest text-slate-500">
-                  공학 숏츠 · 9:16 · 3D
+                  {UI.brandTag}
                 </div>
               </div>
             </div>
@@ -375,7 +367,7 @@ function Studio() {
                 className="flex items-center gap-2 rounded-lg border border-white/10 px-2.5 py-1.5 text-sm text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
               >
                 <History size={15} />
-                <span className="hidden sm:inline">보관함</span>
+                <span className="hidden sm:inline">{UI.library}</span>
                 {library.length > 0 && (
                   <span className="rounded-full bg-cyan-400/20 px-1.5 text-xs text-cyan-200">{library.length}</span>
                 )}
@@ -391,7 +383,7 @@ function Studio() {
           <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
             {libError && <p className="pb-3 text-xs text-amber-400/80">{libError}</p>}
             {library.length === 0 ? (
-              <p className="py-4 text-sm text-slate-500">저장된 에피소드가 없습니다. 영상을 만들고 저장을 눌러 주세요.</p>
+              <p className="py-4 text-sm text-slate-500">{UI.libraryEmpty}</p>
             ) : (
               <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {library.map((ep) => (
@@ -406,7 +398,7 @@ function Studio() {
                         spokenRef.current = '';
                         setScript(ep.script);
                         setTopic(ep.topic);
-                        setSource('보관함');
+                        setSource(UI.librarySource);
                         setTime(0);
                         setPlaying(false);
                         setLibOpen(false);
@@ -420,7 +412,7 @@ function Studio() {
                     <button
                       onClick={() => handleDelete(ep.id)}
                       className="rounded p-1.5 text-slate-500 transition hover:bg-red-500/10 hover:text-red-400"
-                      aria-label={`${ep.title} 삭제`}
+                      aria-label={UI.deleteOne(ep.title)}
                     >
                       <Trash2 size={15} />
                     </button>
@@ -437,9 +429,9 @@ function Studio() {
           <div className="space-y-5">
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
               <div className="flex items-center justify-between">
-                <span className="font-mono-hud text-[11px] tracking-widest text-cyan-300">영상 만들기</span>
+                <span className="font-mono-hud text-[11px] tracking-widest text-cyan-300">{UI.panelTitle}</span>
                 <span className="font-mono-hud text-[10px] tracking-wider text-slate-500">
-                  {TOTAL_DURATION}초 · 5막
+                  {UI.format(5)}
                 </span>
               </div>
 
@@ -452,7 +444,7 @@ function Studio() {
                       : 'border-white/10 text-slate-400 hover:border-cyan-300/40 hover:text-cyan-200'
                   }`}
                 >
-                  전체
+                  {UI.fieldAll}
                 </button>
                 {FIELDS.map((f) => (
                   <button
@@ -475,7 +467,7 @@ function Studio() {
                 className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-black transition enabled:hover:bg-cyan-400 disabled:opacity-40"
               >
                 {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                {busy ? '주제와 대본을 쓰는 중' : 'AI로 새 영상 만들기'}
+                {busy ? UI.busy : UI.generate}
               </button>
 
               <div className="mt-2 flex gap-2">
@@ -486,7 +478,7 @@ function Studio() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && topic.trim()) void createEpisode({ subject: topic.trim() });
                   }}
-                  placeholder="내 주제: 예) 터보팬 블레이드의 진동 한계"
+                  placeholder={UI.placeholder}
                   className="w-full rounded-lg border border-white/10 bg-black/40 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-cyan-300/60 focus:ring-2 focus:ring-cyan-400/20"
                 />
                 <button
@@ -495,7 +487,7 @@ function Studio() {
                   className="flex shrink-0 items-center gap-1.5 rounded-lg border border-cyan-300/40 bg-cyan-400/10 px-3 py-2.5 text-xs font-semibold text-cyan-200 transition enabled:hover:border-cyan-300/70 disabled:opacity-40"
                 >
                   <Wand2 size={14} />
-                  만들기
+                  {UI.build}
                 </button>
               </div>
 
@@ -506,7 +498,7 @@ function Studio() {
               )}
 
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {KO_SAMPLE_TOPICS.map((s) => (
+                {SAMPLE_TOPICS.map((s) => (
                   <button
                     key={s}
                     onClick={() => void createEpisode({ subject: s })}
@@ -517,25 +509,14 @@ function Studio() {
                   </button>
                 ))}
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {ENGINEERING_SAMPLES.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => applyScript(generateScript(s), '영문 템플릿')}
-                    className="rounded-full border border-white/5 px-2.5 py-1 text-[11px] text-slate-500 transition hover:border-white/20 hover:text-slate-300"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
             </div>
 
             {script && scene && (
               <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono-hud text-[11px] tracking-widest text-slate-500">스토리보드</span>
+                  <span className="font-mono-hud text-[11px] tracking-widest text-slate-500">{UI.storyboard}</span>
                   <span className="font-mono-hud text-[11px] text-cyan-300">
-                    {TOTAL_DURATION}초 · {script.scenes.length}막
+                    {UI.storyActs(script.scenes.length)}
                     {source ? ` · ${source}` : ''}
                   </span>
                 </div>
@@ -578,7 +559,7 @@ function Studio() {
                 </ol>
 
                 <div className="mt-4 space-y-1 border-t border-white/5 pt-3">
-                  <div className="font-mono-hud text-[10px] tracking-widest text-slate-500">내레이션</div>
+                  <div className="font-mono-hud text-[10px] tracking-widest text-slate-500">{UI.narration}</div>
                   <p className="max-h-32 overflow-y-auto font-ko text-xs leading-relaxed text-slate-400">
                     {line?.text ?? '—'}
                   </p>
@@ -601,7 +582,7 @@ function Studio() {
                           setPlaying((p) => !p);
                         }}
                         className="flex h-11 w-11 items-center justify-center rounded-full bg-cyan-500 text-black transition hover:bg-cyan-400"
-                        aria-label={playing ? '일시정지' : '재생'}
+                        aria-label={playing ? UI.pause : UI.play}
                       >
                         {playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
                       </button>
@@ -613,7 +594,7 @@ function Studio() {
                           setPlaying(false);
                         }}
                         className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-slate-300 transition hover:border-white/30 hover:text-white"
-                        aria-label="처음으로"
+                        aria-label={UI.restart}
                       >
                         <RotateCcw size={15} />
                       </button>
@@ -631,7 +612,7 @@ function Studio() {
                         }}
                         className="scrub h-1 flex-1"
                         style={{ '--scrub-pct': scrubPct } as React.CSSProperties}
-                        aria-label="타임라인"
+                        aria-label={UI.timeline}
                       />
                       <span className="font-mono-hud text-[10px] tracking-wider text-slate-500">{fmtTime(time)}</span>
                     </div>
@@ -654,14 +635,14 @@ function Studio() {
                           aria-pressed={voiceOn}
                         >
                           {voiceOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                          음성
+                          {UI.voice}
                         </button>
                         <button
                           onClick={() => setClean(true)}
                           className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
                         >
                           <Maximize2 size={13} />
-                          크게
+                          {UI.big}
                         </button>
                         <button
                           onClick={handleSave}
@@ -673,7 +654,7 @@ function Studio() {
                           }`}
                         >
                           {saving ? <Loader2 size={13} className="animate-spin" /> : savedOk ? '✓' : <Film size={13} />}
-                          {savedOk ? '저장됨' : '저장'}
+                          {savedOk ? UI.saved : UI.save}
                         </button>
                         <button
                           onClick={() => setMusicOn((m) => !m)}
@@ -685,31 +666,31 @@ function Studio() {
                           aria-pressed={musicOn}
                         >
                           <Music2 size={13} />
-                          음악
+                          {UI.music}
                         </button>
                         <button
                           onClick={handleExport}
                           className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
                         >
                           <FileText size={13} />
-                          대본
+                          {UI.script}
                         </button>
                         <button
                           onClick={handleVideoExport}
                           className="flex items-center gap-1.5 rounded-lg border border-cyan-300/40 bg-cyan-400/10 px-2.5 py-1.5 text-xs font-semibold text-cyan-200 transition hover:border-cyan-300/70 hover:bg-cyan-400/20"
                         >
                           <Video size={13} />
-                          영상
+                          {UI.video}
                         </button>
                       </div>
                     </div>
 
                     <p className="mt-2 font-mono-hud text-[10px] leading-relaxed tracking-wide text-slate-600">
-                      SPACE 재생/정지 · 영상은 1080×1920으로 내려받습니다
+                      {UI.hint}
                     </p>
                     {exportInfo && (
                       <p className="mt-1 font-mono-hud text-[10px] tracking-wide text-emerald-400/80">
-                        내보냄 · {exportInfo}
+                        {UI.exported} · {exportInfo}
                       </p>
                     )}
                   </div>
@@ -722,12 +703,12 @@ function Studio() {
                   <Film size={32} className="text-slate-600" />
                   <div className="max-w-[250px] px-4">
                     <p className="font-ko text-base text-slate-300">
-                      {busy ? '대본을 쓰고 있습니다' : '아직 영상이 없습니다'}
+                      {busy ? UI.writing : UI.none}
                     </p>
                     <p className="mt-1 font-ko text-sm leading-relaxed text-slate-500">
                       {busy
-                        ? '주제를 고르고 5막 대본을 만드는 중입니다.'
-                        : '위에서 분야를 고르고 AI로 새 영상을 누르면 55초 3D 숏츠가 여기에 나타납니다.'}
+                        ? UI.writingSub
+                        : UI.noneSub}
                     </p>
                   </div>
                 </div>
@@ -742,9 +723,9 @@ function Studio() {
           <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#0c1014] p-5">
             <div className="flex items-start justify-between">
               <div>
-                <div className="font-ko text-lg text-slate-100">영상 렌더링</div>
+                <div className="font-ko text-lg text-slate-100">{UI.rendering}</div>
                 <div className="font-mono-hud text-[10px] tracking-widest text-slate-500">
-                  1080×1920 · 30 FPS · {musicOn ? '음악 켜짐' : '무음'}
+                  {UI.renderMeta(musicOn)}
                 </div>
               </div>
               <button
@@ -752,7 +733,7 @@ function Studio() {
                   cancelRef.current.cancelled = true;
                 }}
                 className="rounded-lg border border-white/15 p-1.5 text-slate-400 transition hover:border-red-400/40 hover:text-red-300"
-                aria-label="취소"
+                aria-label={UI.cancel}
               >
                 <X size={15} />
               </button>
@@ -771,7 +752,7 @@ function Studio() {
               <span>{Math.round(exportRatio * 100)}%</span>
             </div>
             <p className="mt-3 font-ko text-[11px] leading-relaxed text-slate-500">
-              브라우저에서 1080×1920 영상을 직접 인코딩합니다. 완료되면 MP4가 자동으로 저장됩니다.
+              {UI.renderNote}
             </p>
           </div>
         </div>
@@ -789,7 +770,7 @@ function Studio() {
                 setPlaying((p) => !p);
               }}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-cyan-500 text-black transition hover:bg-cyan-400"
-              aria-label="재생"
+              aria-label={UI.play}
             >
               {playing ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
             </button>
@@ -803,13 +784,13 @@ function Studio() {
               }}
               className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-slate-300 hover:text-cyan-200"
             >
-              {voiceOn ? '음소거' : '소리 켜기'}
+              {voiceOn ? UI.mute : UI.soundOn}
             </button>
             <button
               onClick={() => setClean(false)}
               className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-slate-300 hover:text-cyan-200"
             >
-              <Minimize2 size={13} /> 나가기
+              <Minimize2 size={13} /> {UI.exit}
             </button>
           </div>
         </div>
