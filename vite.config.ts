@@ -5,7 +5,14 @@ import { fileURLToPath, URL } from 'node:url';
 // Hosted NVIDIA NIM function that serves Magpie TTS Multilingual.
 const NIM_TTS_BASE =
   'https://877104f7-e885-42b9-8de8-f6e4c6303969.invocation.api.nvcf.nvidia.com';
-const NIM_TTS_VOICE = 'Magpie-Multilingual.EN-US.Aria';
+const NIM_TTS_VOICE_EN = 'Magpie-Multilingual.EN-US.Aria';
+const NIM_TTS_VOICE_KO = 'Magpie-Multilingual.KO-KR.Aria';
+
+function pickVoice(text: string): { voice: string; language: string } {
+  return /[\u3131-\uD79D]/.test(text)
+    ? { voice: NIM_TTS_VOICE_KO, language: 'ko-KR' }
+    : { voice: NIM_TTS_VOICE_EN, language: 'en-US' };
+}
 
 type BridgeResult =
   | { status: number; audio: Buffer; error?: undefined }
@@ -23,10 +30,11 @@ function nvidiaTtsBridge(apiKey: string): Plugin {
     if (!text) return { status: 400, error: 'text is required' };
     if (!apiKey) return { status: 503, error: 'NVIDIA_API_KEY is not set in .env' };
 
+    const picked = pickVoice(text);
     const form = new FormData();
     form.set('text', text);
-    form.set('language', String(body?.language ?? 'en-US'));
-    form.set('voice', String(body?.voice ?? NIM_TTS_VOICE));
+    form.set('language', String(body?.language ?? picked.language));
+    form.set('voice', String(body?.voice ?? picked.voice));
     form.set('encoding', 'LINEAR_PCM');
     form.set('sample_rate_hz', '44100');
 
@@ -60,7 +68,7 @@ function nvidiaTtsBridge(apiKey: string): Plugin {
       return;
     }
     if (req.method === 'GET') {
-      json(200, { ready: true, voice: NIM_TTS_VOICE, language: 'en-US' });
+      json(200, { ready: true, voice: NIM_TTS_VOICE_KO, language: 'ko-KR' });
       return;
     }
     if (req.method !== 'POST') {
