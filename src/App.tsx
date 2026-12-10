@@ -5,7 +5,7 @@ import {
   Music2, X, FileText, Video,
 } from 'lucide-react';
 import Stage3D from './three/Stage3D';
-import { sceneAt, TOTAL_DURATION } from './lib/generator';
+import { sceneAt, TOTAL_DURATION, narrationFitFor, narrationRateFor } from './lib/generator';
 import { saveEpisode, listEpisodes, deleteEpisode } from './lib/episodes';
 import { initVoices, speak, stopAll, ttsMode, type SpeakHandle } from './lib/voice';
 import { startScore, type ScoreHandle } from './lib/score';
@@ -19,8 +19,6 @@ function fmtTime(t: number): string {
   const s = Math.floor(t % 60);
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
-
-const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
 
 const VOICE_LABEL = {
   nvidia: 'NVIDIA',
@@ -124,11 +122,10 @@ function Studio() {
     if (!narration) return;
 
     // Aim the spoken delivery at the scene's own length so captions stay in sync.
-    const natural = narration.length * (scene.duration / Math.max(narration.length * 0.185, 0.1)) / Math.max(scene.duration, 0.1);
-    const rate = clamp(natural / Math.max(scene.duration, 1.2), 0.65, 1.15) || 1;
+    const rate = narrationRateFor(narration, scene.duration);
 
     let cancelled = false;
-    speak(narration, { rate }).then((handle) => {
+    speak(narration, { rate, fit: narrationFitFor(scene.duration) }).then((handle) => {
       if (cancelled) {
         handle.stop();
         return;

@@ -20,6 +20,8 @@ export type TtsMode = 'nvidia' | 'openai' | 'browser' | 'unavailable';
 export interface SpeakOptions {
   /** Target speaking rate; 1 is natural pace. */
   rate?: number;
+  /** Seconds the clip should fill; the real clip length sets the final rate. */
+  fit?: number;
 }
 
 export interface SpeakHandle {
@@ -100,6 +102,15 @@ async function fetchOpenAiAudio(text: string): Promise<Blob | null> {
   }
 }
 
+/**
+ * Rate that makes the clip fill `fit` seconds. The first estimate can miss, so
+ * the real clip length corrects it as soon as the browser reports it.
+ */
+function fitRate(el: HTMLAudioElement, fit: number | undefined, fallback: number): number {
+  if (!fit || !Number.isFinite(el.duration) || el.duration <= 0) return fallback;
+  return Math.min(Math.max(el.duration / Math.max(fit, 0.4), 0.5), 2);
+}
+
 export function stopAll(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) speechSynthesis.cancel();
 }
@@ -112,6 +123,9 @@ export async function speak(text: string, options: SpeakOptions = {}): Promise<S
     const url = URL.createObjectURL(narrated);
     const el = new Audio(url);
     el.playbackRate = Math.min(Math.max(rate, 0.5), 2);
+    el.addEventListener('loadedmetadata', () => {
+      el.playbackRate = fitRate(el, options.fit, el.playbackRate);
+    });
     el.play().catch(() => {});
     return {
       mode: 'nvidia',
@@ -128,6 +142,9 @@ export async function speak(text: string, options: SpeakOptions = {}): Promise<S
     const url = URL.createObjectURL(audio);
     const el = new Audio(url);
     el.playbackRate = Math.min(Math.max(rate, 0.5), 2);
+    el.addEventListener('loadedmetadata', () => {
+      el.playbackRate = fitRate(el, options.fit, el.playbackRate);
+    });
     // Browsers block autoplay until the user has interacted with the page; the
     // user pressed Generate, so this normally succeeds.
     el.play().catch(() => {});

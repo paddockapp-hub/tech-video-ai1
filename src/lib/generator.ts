@@ -16,6 +16,25 @@ export function speakRateFor(text: string): number {
   return /[\u3131-\uD79D]/.test(text) ? HANGUL_SPEAK_RATE : ACT_SPEAK_RATE;
 }
 
+/** Delivery is this much faster than the scene estimate, so the voice ends early. */
+export const NARRATION_PACE = 1.25;
+
+/**
+ * Playback rate that fits a line inside its own scene at the target pace.
+ * The scene lasts as long as the estimated read, so rate 1 would fill it exactly
+ * and any overlap would spill into the next act.
+ */
+export function narrationRateFor(text: string, sceneDur: number, margin = 0.3): number {
+  const natural = Math.max(text.length * speakRateFor(text), 0.6);
+  const window = Math.max(sceneDur - margin, 0.6);
+  return Math.min(Math.max((natural / window) * NARRATION_PACE, 1), 1.7);
+}
+
+/** Seconds the real clip should fill, used when the audio length is known. */
+export function narrationFitFor(sceneDur: number, margin = 0.3): number {
+  return Math.max(sceneDur - margin, 0.6) / NARRATION_PACE;
+}
+
 export function hashString(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
