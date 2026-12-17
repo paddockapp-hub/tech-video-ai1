@@ -36,7 +36,7 @@ export async function requestPlan(field: FieldId, seed?: string): Promise<PlanRe
       if (!res.ok) continue;
       const payload = await res.json();
       const plan = payload?.plan as ScriptPlan | undefined;
-      if (!plan || !Array.isArray(plan.acts) || plan.acts.length < 3) continue;
+      if (!plan || !Array.isArray(plan.acts) || plan.acts.length !== 5) continue;
       return { plan, source: 'llm' };
     } catch {
       // try the next endpoint
@@ -61,7 +61,7 @@ export async function requestPlan(field: FieldId, seed?: string): Promise<PlanRe
     if (!res.ok) return null;
     const payload = await res.json();
     const plan = payload?.plan as ScriptPlan | undefined;
-    if (!plan || !Array.isArray(plan.acts) || plan.acts.length < 3) return null;
+    if (!plan || !Array.isArray(plan.acts) || plan.acts.length !== 5) return null;
     return { plan, source: 'llm' };
   } catch {
     return null;
