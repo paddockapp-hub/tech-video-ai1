@@ -1,5 +1,5 @@
 import type { EpisodeScript, Scene } from '../lib/types';
-import { chunkAt, chunkWords, timedWords, type TimedWord } from '../lib/captions';
+import { CAPTION_SAFE, captionChunks, cueAt, type TimedWord } from '../lib/captions';
 import { lookForTopic, type Look } from '../lib/look';
 
 const DISPLAY = '"Oswald", "Noto Sans KR", "Inter", system-ui, sans-serif';
@@ -200,44 +200,64 @@ function captions(
   const line = scene.lines[0];
   if (!line) return;
 
-  const chunks = chunkWords(timedWords(line), 22, 4);
-  const found = chunkAt(chunks, time);
+  const found = cueAt(captionChunks(line), time);
   if (!found) return;
+  const cue = found.cue;
 
-  const first = found.chunk[0].start;
-  const last = found.chunk[found.chunk.length - 1].end;
-  const alpha = clamp01((time - first) / 0.1) * clamp01((last + 0.16 - time) / 0.1);
+  const alpha =
+    clamp01((time - cue.start) / CAPTION_SAFE.fadeIn) *
+    clamp01((cue.end + CAPTION_SAFE.hold - time) / CAPTION_SAFE.hold);
   if (alpha <= 0.001) return;
 
   let active: TimedWord | null = null;
-  for (const word of found.chunk) if (time >= word.start) active = word;
+  for (const word of cue.words) if (time >= word.start) active = word;
 
-  const fontSize = 74 * k;
-  const lineHeight = 92 * k;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.font = `700 ${fontSize}px ${DISPLAY}`;
-  const space = ctx.measureText(' ').width;
+  ctx.textAlign = 'left';
 
-  const maxWidth = W - 150 * k;
-  const rows: { words: TimedWord[]; width: number }[] = [];
-  let row: TimedWord[] = [];
-  let rowWidth = 0;
-  for (const word of found.chunk) {
-    const label = word.text.toUpperCase();
-    const width = ctx.measureText(label).width;
-    if (row.length && rowWidth + space + width > maxWidth) {
-      rows.push({ words: row, width: rowWidth });
-      row = [];
-      rowWidth = 0;
+  // Platform-safe band: centre at 64% height, 84% max width, two rows at most.
+  // Shrink the type until the cue fits that band.
+  const maxWidth = W * CAPTION_SAFE.maxWidth;
+  let fontSize = 74 * k;
+  let space = 0;
+  let rows: { words: TimedWord[]; width: number }[] = [];
+  for (let attempt = 0; attempt < 6; attempt++) {
+    ctx.font = `700 ${fontSize}px ${DISPLAY}`;
+    space = ctx.measureText(' ').width;
+    rows = [];
+    let row: TimedWord[] = [];
+    let rowWidth = 0;
+    for (const word of cue.words) {
+      const width = ctx.measureText(word.text.toUpperCase()).width;
+      if (row.length && rowWidth + space + width > maxWidth) {
+        rows.push({ words: row, width: rowWidth });
+        row = [];
+        rowWidth = 0;
+      }
+      rowWidth += (row.length ? space : 0) + width;
+      row.push(word);
     }
-    rowWidth += (row.length ? space : 0) + width;
-    row.push(word);
+    if (row.length) rows.push({ words: row, width: rowWidth });
+    if (rows.length <= CAPTION_SAFE.maxRows) break;
+    fontSize *= 0.9;
   }
-  if (row.length) rows.push({ words: row, width: rowWidth });
 
-  const baseY = H * 0.79 - ((rows.length - 1) * lineHeight) / 2;
+  const lineHeight = fontSize * 1.2;
+  const blockH = rows.length * lineHeight + 26 * k;
+  const blockW = Math.min(
+    Math.max(...rows.map((r) => r.width)) + 48 * k,
+    W * 0.94,
+  );
+  const blockY = H * CAPTION_SAFE.centerY;
 
+  // Soft backplate keeps the type readable over bright skies and dark hardware.
+  ctx.fillStyle = 'rgba(8,10,14,0.58)';
+  roundRect(ctx, (W - blockW) / 2, blockY - blockH / 2, blockW, blockH, 22 * k);
+  ctx.fill();
+
+  const baseY = blockY - ((rows.length - 1) * lineHeight) / 2;
+  const outline = Math.max(10 * k, fontSize * 0.17);
   rows.forEach((r, rowIndex) => {
     let x = (W - r.width) / 2;
     const y = baseY + rowIndex * lineHeight;
@@ -253,12 +273,12 @@ function captions(
         ctx.translate(x + width / 2, y);
         ctx.scale(pop, pop);
         ctx.textAlign = 'center';
-        outlined(ctx, label, 0, 0, emphasis ?? '#ffffff', '#0d0f12', 14 * k);
+        outlined(ctx, label, 0, 0, emphasis ?? '#ffffff', '#0d0f12', outline + 2 * k);
       } else {
         ctx.textAlign = 'left';
         const dim = time >= word.end ? 0.95 : 0.72;
         ctx.globalAlpha = alpha * dim;
-        outlined(ctx, label, x, y, emphasis ?? '#ffffff', '#0d0f12', 13 * k);
+        outlined(ctx, label, x, y, emphasis ?? '#ffffff', '#0d0f12', outline);
       }
       ctx.restore();
 

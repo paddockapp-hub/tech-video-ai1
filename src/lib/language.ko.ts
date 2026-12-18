@@ -11,6 +11,7 @@ import {
 } from './generator';
 import type { Copy, CreateScriptOptions, CreateScriptResult } from './copy';
 import { requestPlan, type FieldId } from './scriptPlan';
+import { pickTopicFromBank } from './topicEngine';
 import type { EpisodeScript, PartId, Scene } from './types';
 
 /** Korean HUD vocabulary per 3D set, so labels match the narration. */
@@ -127,7 +128,114 @@ export const SAMPLE_TOPICS = [
   '원자로 냉각재 배관 열피로',
 ];
 
-/** One seed topic per field, so a field chip always writes a real episode. */
+/**
+ * Curated Korean topic bank. Every entry is a real part, test or incident,
+ * short enough for a title and specific enough to build a 3D scene around.
+ */
+export const TOPIC_BANK: Record<FieldId, string[]> = {
+  any: [
+    '항공기 창문이 둥근 이유',
+    '터보팬 블레이드의 진동 한계',
+    '현수교 상판의 와류 진동',
+    '고속열차 터널 압력파',
+    '원자로 냉각재 배관 열피로',
+    '맨홀 뚜껑이 둥근 이유',
+    'F1 할로의 12톤 충격 하중',
+    '잠수함 압력 선체의 좌굴',
+    '증기 터빈 로터의 열응력',
+    '용접 조인트의 반복 하중 균열',
+    '반도체 패키지의 열 사이클 균열',
+    '터보차저 엔진 마운트 진동',
+    '로켓 노즐 재생 냉각 채널 소손',
+    '풍력 발전기 블레이드 피로 하중',
+  ],
+  mech: [
+    '터보차저 엔진 마운트 진동',
+    '수퍼차저 V8 엔진 마운트 변형',
+    '변속기 기어 이의 접촉 피로',
+    '브레이크 디스크의 열 균열',
+    '서스펜션 컨트롤 암의 피로 파손',
+    '클러치 플레이트의 슬립 과열',
+    '구동축 조인트의 비틀림 진동',
+    '실린더 헤드의 열변형',
+    '터보차저 베어링 오일 공급 고장',
+    '구동축의 고속 공진 진동',
+    '타이밍 체인의 신장 마모',
+    '캘리퍼 피스톤의 고온 고착',
+  ],
+  aero: [
+    '항공기 창문이 둥근 이유',
+    '여압 객실 창 모서리의 응력 집중',
+    '제트엔진 팬 블레이드의 이물 흡입 손상',
+    '동체 리벳의 피로 균열',
+    '재진입 캡슐 열차폐막의 균열',
+    '위성 태양전지판의 열 사이클 피로',
+    '로켓 노즐 재생 냉각 채널 소손',
+    '착륙장치의 반복 충격 하중',
+    '프로펠러 블레이드의 진동 피로',
+    '고고도 기체 동체의 압력 사이클',
+    '제트엔진 터빈 블레이드의 크리프',
+    '항공기 날개 스파의 피로 균열',
+  ],
+  civil: [
+    '현수교 상판의 와류 진동',
+    '사장교 케이블의 풍력 진동',
+    '교량 거더의 반복 하중 피로 균열',
+    '내진 설계 건물의 지진 하중 분산',
+    '터널 라이닝의 수압 균열',
+    '댐 방수로의 공동 현상 손상',
+    '고층 건물 풍하중의 가속도 저감',
+    '트러스 교량의 볼트 접합 파손',
+    '해상 교각의 염해 부식 손상',
+    '지하철 역사 흙막이 벽의 변위',
+    '교량 받침의 지진 대변위',
+    '옹벽 배수구 막힘의 수압 파괴',
+  ],
+  energy: [
+    '증기 터빈 블레이드 피로',
+    '증기 터빈 로터의 열응력',
+    '원자로 냉각재 배관 열피로',
+    '냉각탑의 구조적 좌굴',
+    '가스터빈 연소기의 열피로 균열',
+    '풍력 발전기 블레이드의 피로 하중',
+    '발전기 회전자의 진동 불평형',
+    '송전 철탑의 풍하중 피로',
+    '보일러 튜브의 고온 크리프 손상',
+    '배관 밸브의 수격 압력 손상',
+    '터빈 케이싱의 열팽창 변형',
+    '변압기 권선의 단락 전자력',
+  ],
+  mfg: [
+    '용접 조인트 반복 하중 균열',
+    '단조 크랭크축의 피로 균열',
+    '복합재 적층판의 층간 박리',
+    '주조 알루미늄 부품의 기공 결함',
+    '볼트 플랜지의 풀림과 누설',
+    '금형 냉각 채널의 열 균열',
+    '용접 잔류 응력의 변형 원인',
+    '탄소섬유 샤프트의 비틀림 파손',
+    '열처리 강의 표면 탈탄 균열',
+    '프레스 금형의 반복 충격 피로',
+    '나사산 전조부의 피로 파손',
+    '압연 롤의 표면 열 피로',
+  ],
+  semi: [
+    '열 사이클을 견디는 반도체 패키지',
+    '반도체 패키지의 열 사이클 균열',
+    '실리콘 다이의 열응력 균열',
+    '납땜 접합부의 열피로 균열',
+    '웨이퍼 절삭 공정의 미세 균열',
+    '칩 방열 히트싱크의 접촉 열저항',
+    '반도체 몰드 수지의 박리 불량',
+    '회로 기판 비아의 열피로 단선',
+    '리소그래피 마스크의 열변형',
+    '패키지 언더필의 크랙 전파',
+    '적층 세라믹 커패시터의 균열',
+    '본딩 와이어의 열 사이클 단선',
+  ],
+};
+
+/** One seed topic per field, kept as a last-resort fallback. */
 export const FIELD_SEED: Record<FieldId, string> = {
   any: '항공기 창문이 둥근 이유',
   mech: '터보차저 엔진 마운트 진동',
@@ -166,6 +274,7 @@ export const UI: Copy = {
   storyboard: '스토리보드',
   storyActs: (acts) => `55초 · ${acts}막`,
   narration: '내레이션',
+  caption: '캡션',
   play: '재생',
   pause: '일시정지',
   restart: '처음으로',
@@ -243,16 +352,28 @@ export function localKoreanScript(topic?: string): EpisodeScript {
   return planToScript(plan);
 }
 
-/** One entry point every caller uses, whatever the language. */
+/**
+ * One entry point every caller uses, whatever the language. A typed topic goes
+ * straight to the local writer; an empty topic asks the AI plan engine first,
+ * then falls back to the topic bank with recently used topics skipped.
+ */
 export async function createScript(opts: CreateScriptOptions): Promise<CreateScriptResult> {
-  if (!opts.topic) {
-    const result = await requestPlan(opts.field, opts.seed);
+  const typed = opts.topic?.trim();
+  const recent = [...(opts.recent ?? []), ...(opts.seed ? [opts.seed] : [])];
+
+  if (!typed) {
+    const result = await requestPlan(opts.field, opts.seed, opts.recent);
     if (result?.plan) return { script: planToScript(result.plan), source: UI.sourceAi };
   }
-  const topic = opts.topic ?? FIELD_SEED[opts.field] ?? SAMPLE_TOPICS[0];
+
+  const picked =
+    typed ||
+    pickTopicFromBank(TOPIC_BANK, opts.field, { avoid: recent }) ||
+    FIELD_SEED[opts.field] ||
+    SAMPLE_TOPICS[0];
   return {
-    script: localKoreanScript(topic),
-    source: opts.topic ? UI.sourceTopic : UI.sourceTemplate,
+    script: localKoreanScript(picked),
+    source: typed ? UI.sourceTopic : UI.sourceTemplate,
   };
 }
 

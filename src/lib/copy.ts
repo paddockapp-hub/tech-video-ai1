@@ -25,6 +25,7 @@ export interface Copy {
   storyboard: string;
   storyActs: (acts: number) => string;
   narration: string;
+  caption: string;
   play: string;
   pause: string;
   restart: string;
@@ -60,6 +61,8 @@ export interface CreateScriptOptions {
   topic?: string;
   field: FieldId;
   seed?: string;
+  /** Recently used topics, newest first. The picker skips them. */
+  recent?: string[];
 }
 
 export interface CreateScriptResult {
@@ -73,6 +76,8 @@ export interface LangModule {
   FIELDS: { id: FieldId; label: string }[];
   SAMPLE_TOPICS: string[];
   FIELD_SEED: Record<FieldId, string>;
+  /** Curated topic bank per field, used by the topic selection engine. */
+  TOPIC_BANK: Record<FieldId, string[]>;
   UI: Copy;
   createScript: (opts: CreateScriptOptions) => Promise<CreateScriptResult>;
 }

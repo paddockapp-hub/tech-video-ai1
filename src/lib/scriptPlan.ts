@@ -22,16 +22,24 @@ const PLATFORM = 'https://tech-video-ai.vercel.app';
 
 /**
  * Asks the studio plan API for a Korean topic + 5-act script, then the
- * `script-gen` edge function. Returns null when both are unavailable, so the
- * caller falls back to the local template writer.
+ * `script-gen` edge function. Recent topics are sent along so the model picks
+ * a fresh subject. Returns null when both are unavailable, so the caller falls
+ * back to the local template writer.
  */
-export async function requestPlan(field: FieldId, seed?: string): Promise<PlanResult | null> {
+export async function requestPlan(
+  field: FieldId,
+  seed?: string,
+  recent: string[] = [],
+): Promise<PlanResult | null> {
+  const avoid = Array.from(new Set([...(seed ? [seed] : []), ...recent])).slice(0, 12);
+  const body = JSON.stringify({ field: field === 'any' ? undefined : field, seed, avoid });
+
   for (const endpoint of ['/api/studio/plan', `${PLATFORM}/api/studio/plan`]) {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ field: field === 'any' ? undefined : field, seed }),
+        body,
       });
       if (!res.ok) continue;
       const payload = await res.json();
@@ -55,7 +63,7 @@ export async function requestPlan(field: FieldId, seed?: string): Promise<PlanRe
         Authorization: `Bearer ${anonKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ field: field === 'any' ? undefined : field, seed }),
+      body,
     });
 
     if (!res.ok) return null;

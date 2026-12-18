@@ -240,7 +240,7 @@ export default function Stage3D({ script, time, playing, muted }: Stage3DProps) 
   return (
     <div
       className="relative w-full overflow-hidden rounded-2xl border border-white/10 shadow-2xl shadow-black/60"
-      style={{ aspectRatio: '9 / 16' }}
+      style={{ aspectRatio: '9 / 16', containerType: 'inline-size' }}
     >
       <div className="absolute inset-0">
         <StageErrorBoundary>

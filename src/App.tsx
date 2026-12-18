@@ -13,6 +13,9 @@ import { renderEpisode } from './export/renderVideo';
 import { type FieldId } from './lib/scriptPlan';
 import { FIELDS, SAMPLE_TOPICS, UI, createScript } from './lib/language';
 import type { Episode, EpisodeScript } from './lib/types';
+import { captionChunks, cueAt } from './lib/captions';
+
+const RECENT_KEY = 'forge-recent-topics';
 
 function fmtTime(t: number): string {
   const m = Math.floor(t / 60);
@@ -69,14 +72,26 @@ function Studio() {
   const exportSurfaceRef = useRef<HTMLDivElement | null>(null);
   const cancelRef = useRef({ cancelled: false });
   const lastTopicRef = useRef('');
+  const recentRef = useRef<string[]>([]);
 
   timeRef.current = time;
 
   const scene = useMemo(() => (script ? sceneAt(script.scenes, time) : null), [script, time]);
   const line = scene?.lines[0] ?? null;
+  const captionCues = useMemo(() => (line ? captionChunks(line) : []), [line]);
+  const captionCue = useMemo(() => cueAt(captionCues, time)?.cue ?? null, [captionCues, time]);
   const empty = !script || !scene;
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(RECENT_KEY);
+      const saved = raw ? (JSON.parse(raw) as unknown) : [];
+      if (Array.isArray(saved)) {
+        recentRef.current = saved.filter((t): t is string => typeof t === 'string').slice(0, 12);
+      }
+    } catch {
+      // storage unavailable: the session still tracks recent topics in memory
+    }
     initVoices().then(async () => setVoiceMode(await ttsMode()));
     listEpisodes()
       .then(setLibrary)
@@ -186,6 +201,12 @@ function Studio() {
     stopAll();
     spokenRef.current = '';
     lastTopicRef.current = next.topic;
+    recentRef.current = [next.topic, ...recentRef.current.filter((t) => t !== next.topic)].slice(0, 12);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recentRef.current));
+    } catch {
+      // private mode: keep the in-memory list only
+    }
     setScript(next);
     setTopic(next.topic);
     setSource(origin);
@@ -209,6 +230,7 @@ function Studio() {
           topic: opts.subject,
           field: opts.field ?? field,
           seed: lastTopicRef.current || undefined,
+          recent: recentRef.current,
         });
         applyScript(next, origin);
       } catch (err) {
@@ -263,6 +285,11 @@ function Studio() {
         `— ACT ${s.part}: ${s.label} [${s.start.toFixed(1)}s → ${(s.start + s.duration).toFixed(1)}s] —`,
         `TITLE CARD: ${s.title}`,
         ...s.lines.map((l) => `  ${fmtTime(s.start)}  ${l.text}`),
+        ...(s.lines[0]
+          ? captionChunks(s.lines[0]).map(
+              (cue) => `  CAPTION ${fmtTime(cue.start)}→${fmtTime(cue.end)}  ${cue.text.toUpperCase()}`,
+            )
+          : []),
         ...s.callouts.map((c) => `  HUD @ ${(s.start + c.at).toFixed(1)}s: ${c.label}`),
         ...s.telemetry.map((tm) => `  TELEMETRY: ${tm.label} (${tm.unit})`),
         '',
@@ -554,6 +581,13 @@ function Studio() {
                     );
                   })}
                 </ol>
+
+                <div className="mt-4 space-y-1 border-t border-white/5 pt-3">
+                  <div className="font-mono-hud text-[10px] tracking-widest text-slate-500">{UI.caption}</div>
+                  <p className="font-doc break-words text-xs font-bold uppercase leading-snug text-cyan-100">
+                    {captionCue?.text ?? '—'}
+                  </p>
+                </div>
 
                 <div className="mt-4 space-y-1 border-t border-white/5 pt-3">
                   <div className="font-mono-hud text-[10px] tracking-widest text-slate-500">{UI.narration}</div>
