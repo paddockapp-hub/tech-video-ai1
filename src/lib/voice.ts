@@ -30,6 +30,14 @@ export interface SpeakHandle {
 }
 
 const OPENAI_VOICE = 'onyx';
+
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  try {
+    return AbortSignal.timeout(ms);
+  } catch {
+    return undefined;
+  }
+}
 const VOICE_PREFS = /google us english|samantha|aria|jenny|zira|ava|allison/i;
 
 let cachedVoices: SpeechSynthesisVoice[] = [];
@@ -92,6 +100,7 @@ async function fetchOpenAiAudio(text: string): Promise<Blob | null> {
       method: 'POST',
       headers: { Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, voice: OPENAI_VOICE }),
+      signal: timeoutSignal(12000),
     });
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';

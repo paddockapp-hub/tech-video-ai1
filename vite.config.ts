@@ -38,11 +38,20 @@ function nvidiaTtsBridge(apiKey: string): Plugin {
     form.set('encoding', 'LINEAR_PCM');
     form.set('sample_rate_hz', '44100');
 
-    const res = await fetch(`${NIM_TTS_BASE}/v1/audio/synthesize`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: form,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${NIM_TTS_BASE}/v1/audio/synthesize`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: form,
+        signal: AbortSignal.timeout(12000),
+      });
+    } catch (err) {
+      return {
+        status: 504,
+        error: err instanceof Error && err.name === 'TimeoutError' ? 'NVIDIA TTS timeout' : 'NVIDIA TTS unreachable',
+      };
+    }
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
       return {

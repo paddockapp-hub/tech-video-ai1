@@ -104,6 +104,7 @@ export default async function handler(req: NodeRequest, res: NodeResponse): Prom
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
+      signal: AbortSignal.timeout(12000),
     });
 
     if (!upstream.ok) {
@@ -121,6 +122,7 @@ export default async function handler(req: NodeRequest, res: NodeResponse): Prom
     res.setHeader('access-control-allow-origin', '*');
     res.end(audio);
   } catch (err) {
-    json(res, 500, { error: err instanceof Error ? err.message : 'TTS bridge failed' });
+    const timedOut = err instanceof Error && err.name === 'TimeoutError';
+    json(res, timedOut ? 504 : 500, { error: timedOut ? 'NVIDIA TTS timeout' : err instanceof Error ? err.message : 'TTS bridge failed' });
   }
 }

@@ -44,6 +44,7 @@ async function nvidia(text: string, key: string): Promise<Response> {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, Accept: 'audio/wav' },
     body: form,
+    signal: AbortSignal.timeout(12000),
   });
 
   if (!res.ok) {
@@ -66,6 +67,7 @@ async function openai(text: string, key: string, voice: string): Promise<Respons
       response_format: 'mp3',
       speed: 0.95,
     }),
+    signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');

@@ -31,6 +31,18 @@ export function voiceFor(text: string): { voice: string; language: string } {
 
 type Bridge = { url: string; headers: Record<string, string> };
 
+/** Short probes and capped synthesis keep a dead provider from freezing the UI. */
+const READY_TIMEOUT_MS = 3000;
+const SYNTH_TIMEOUT_MS = 12000;
+
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  try {
+    return AbortSignal.timeout(ms);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Narration bridges, in order of preference. The deployed edge function comes
  * first when Supabase is configured, then the site's own `/api/tts` endpoint.
@@ -58,7 +70,11 @@ function bridges(): Bridge[] {
 export async function ttsReady(): Promise<boolean> {
   for (const target of bridges()) {
     try {
-      const res = await fetch(target.url, { method: 'GET', headers: target.headers });
+      const res = await fetch(target.url, {
+        method: 'GET',
+        headers: target.headers,
+        signal: timeoutSignal(READY_TIMEOUT_MS),
+      });
       const type = res.headers.get('content-type') ?? '';
       if (res.ok && type.includes('json')) return true;
     } catch {
@@ -80,6 +96,7 @@ function request(text: string, voice: string, language: string): Promise<Blob | 
           method: 'POST',
           headers: { ...target.headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ text, voice, language }),
+          signal: timeoutSignal(SYNTH_TIMEOUT_MS),
         });
         if (!res.ok) continue;
         const type = res.headers.get('content-type') ?? '';

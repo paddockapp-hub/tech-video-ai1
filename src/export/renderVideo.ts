@@ -89,7 +89,9 @@ async function buildMixedAudio(
       const text = scene.lines?.[0]?.text ?? '';
       if (!text.trim()) continue;
       const buffer = await fetchNarration(ctx, text);
-      if (!buffer) continue;
+      // One failed take means the narration provider is down; stop asking for
+      // the remaining acts and export with score + captions instead of stalling.
+      if (!buffer) break;
       // Squeeze (never stretch) the take so it lands inside its own scene, at
       // the same faster pace the live preview uses.
       const window = Math.max(scene.duration - 0.25, 1);
