@@ -42,13 +42,21 @@ npm run preview     # serve dist/ with the /api/tts bridge
 | `NVIDIA_API_KEY` | host / function env | No |
 | `VITE_SUPABASE_URL` | build env | No |
 | `VITE_SUPABASE_ANON_KEY` | build env | No |
+| `VITE_STUDIO_API_URL` | build env | No |
 
 The NVIDIA key never reaches the browser. The client posts text to
 `/api/tts` or the `tts-proxy` function and the server adds the key.
 
 ## Deploy
 
-### Vercel
+### Lovable (primary)
+
+1. In Lovable, connect this GitHub repository (`paddockapp-hub/tech-video-ai1`).
+2. Publish from Lovable. The Vite app builds to `dist/`.
+3. For AI script/TTS, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and (server-side) `NVIDIA_API_KEY` in the environment used by your functions.
+4. If you host the studio plan/TTS API elsewhere, set `VITE_STUDIO_API_URL` (defaults to `https://tech-video-ai.vercel.app`).
+
+### Vercel (alternative)
 
 1. Import the repository. `vercel.json` sets the Vite build, the `dist` output
    and the `api/tts.ts` function.
@@ -67,12 +75,6 @@ Both functions run without a JWT, so the anon key is enough and no account is
 required. Then set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the
 build. If only one bridge has the key, narration still works: the client tries
 `tts-proxy`, then `/api/tts`.
-
-### Static-only hosts
-
-GitHub Pages, S3 and Netlify serve the app. There is no `/api/tts` there, so
-narration uses the browser voice unless you add a function that copies
-`api/tts.ts`.
 
 ## Notes
 

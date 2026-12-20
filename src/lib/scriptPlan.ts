@@ -18,7 +18,7 @@ export interface PlanResult {
 }
 
 /** The deployed studio API. It is public and sends CORS headers. */
-const PLATFORM = 'https://tech-video-ai.vercel.app';
+const PLATFORM = (import.meta.env.VITE_STUDIO_API_URL as string | undefined)?.replace(/\/$/, '') || 'https://tech-video-ai.vercel.app';
 
 /**
  * Asks the studio plan API for a Korean topic + 5-act script, then the

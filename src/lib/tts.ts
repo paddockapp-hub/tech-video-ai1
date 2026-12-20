@@ -60,9 +60,10 @@ function bridges(): Bridge[] {
     });
   }
   list.push({ url: '/api/tts', headers: {} });
-  // The deployed studio API is public and sends CORS headers, so the Lovable
-  // site narrates even when it has no server function of its own.
-  list.push({ url: 'https://tech-video-ai.vercel.app/api/tts', headers: {} });
+  // The deployed studio API is public and sends CORS headers, so the site
+  // narrates even when it has no server function of its own.
+  const platform = (import.meta.env.VITE_STUDIO_API_URL as string | undefined)?.replace(/\/$/, '') || 'https://tech-video-ai.vercel.app';
+  list.push({ url: `${platform}/api/tts`, headers: {} });
   return list;
 }
 
