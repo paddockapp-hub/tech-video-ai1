@@ -6,6 +6,7 @@ import {
   motifFor,
   mulberry32,
   narrationDur,
+  sceneFrom,
   tagWords,
   type ScriptPlan,
 } from './generator';
@@ -306,50 +307,218 @@ export const UI: Copy = {
   errorExportFail: '내보내기에 실패했습니다. 이 탭을 앞에 두고 다시 시도해 주세요.',
 };
 
+/** Korean story vocabulary per 3D set, so every topic gets its own script. */
+const KO_STORY_META: Record<
+  string,
+  {
+    metric: string;
+    unit: string;
+    energy: string;
+    part: string;
+    specimen: string;
+    rig: string;
+    mechanism: string;
+    subject: string;
+  }
+> = {
+  fuselage: {
+    metric: '객실 압력차',
+    unit: 'psi',
+    energy: '압력 응력',
+    part: '창 모서리',
+    specimen: '압력 시험 동체',
+    rig: '반복 가압 시험대',
+    mechanism: '둥근 창틀이 압력을 둘레로 나눠 어느 모서리에도 하중이 몰리지 않기 때문입니다',
+    subject: '동체',
+  },
+  bridge: {
+    metric: '상판 변위',
+    unit: 'm',
+    energy: '공진 운동',
+    part: '중앙 경간 상판',
+    specimen: '공탄성 교량 모형',
+    rig: '풍동',
+    mechanism: '유선형 단면과 감쇠 장치가 바람 에너지를 상판에 쌓지 않고 흘려보내기 때문입니다',
+    subject: '상판',
+  },
+  train: {
+    metric: '선두 압력차',
+    unit: 'kPa',
+    energy: '압력파 하중',
+    part: '선두 연결부',
+    specimen: '터널 축소 모형',
+    rig: '터널 압력 시험 장치',
+    mechanism: '긴 선두 형상이 압력파를 밀어내지 않고 옆으로 흘려보내기 때문입니다',
+    subject: '열차',
+  },
+  turbine: {
+    metric: '블레이드 응력',
+    unit: 'MPa',
+    energy: '반복 응력',
+    part: '블레이드 루트 필렛',
+    specimen: '회전 디스크 시험체',
+    rig: '스핀 시험 셀',
+    mechanism: '넉넉한 루트 필렛이 반복 하중을 모서리 대신 둘레로 흘려보내기 때문입니다',
+    subject: '로터',
+  },
+  pressure: {
+    metric: '벽면 응력',
+    unit: 'MPa',
+    energy: '후프 응력',
+    part: '노즐 모서리',
+    specimen: '압력 용기',
+    rig: '파열·반복 시험대',
+    mechanism: '매끄러운 보강 형상이 후프 응력을 구멍 둘레로 분산하기 때문입니다',
+    subject: '용기',
+  },
+  car: {
+    metric: '부스트',
+    unit: 'psi',
+    energy: '실린더 압력',
+    part: '엔진 마운트',
+    specimen: '스왑 차체',
+    rig: '다이노 셀',
+    mechanism: '마운트와 리어 액슬이 토크를 받아 차체가 버티지 않아도 되기 때문입니다',
+    subject: '차체',
+  },
+  generic: {
+    metric: '최대 응력',
+    unit: 'MPa',
+    energy: '국부 응력',
+    part: '하중 경로 모서리',
+    specimen: '실물 크기 시험체',
+    rig: '반복 하중 시험대',
+    mechanism: '형상을 다시 그려 하중이 한 곳에 쌓이지 않고 흐르게 했기 때문입니다',
+    subject: '구조물',
+  },
+};
+
+function koTitleFor(topic: string): string {
+  const t = topic.trim().replace(/\s+/g, ' ').replace(/[?.!]+$/, '');
+  return (t || '공학 이야기').slice(0, 26);
+}
+
+function koSpecimenLabel(topic: string): string {
+  const raw = topic
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/(이유|원인|한계|진동|피로|균열|파손|손상|변형|소손|좌굴|파괴)$/u, '')
+    .trim();
+  return (raw || topic.trim()).slice(0, 20).toUpperCase();
+}
+
 /**
- * Offline fallback: the same five-act shape as the LLM plan, written from
- * Korean templates so an episode still renders when the script service is
- * unavailable.
+ * Offline fallback: a topic-specific five-act story. Each 3D set has its own
+ * part names, test rig and mechanism, and the figures come from the topic hash,
+ * so two topics never share the same narration.
  */
 export function localKoreanScript(topic?: string): EpisodeScript {
   const picked = (topic && topic.trim()) || SAMPLE_TOPICS[0];
-  const title = picked.replace(/[?.!]+$/, '').slice(0, 26);
-  const plan: ScriptPlan = {
+  const title = koTitleFor(picked);
+  const motif = motifFor(picked);
+  const M = KO_STORY_META[motif] ?? KO_STORY_META.generic;
+  const rand = mulberry32(hashString(picked.toLowerCase()));
+  const specimen = koSpecimenLabel(picked);
+  const limitPct = Math.round(70 + rand() * 18);
+  const years = Math.round(8 + rand() * 30);
+  const metricVal = Math.round(180 + rand() * 300);
+  const failCycle = Math.round(800000 + rand() * 2200000);
+  const cycleText = failCycle >= 10000 ? `${Math.round(failCycle / 10000).toLocaleString('ko-KR')}만` : `${failCycle.toLocaleString('ko-KR')}`;
+
+  const scenes: Scene[] = [
+    sceneFrom(
+      1, '후킹', 0, 0,
+      title,
+      `${title}. 설계에는 단 하나의 약점이 숨겨져 있습니다. ${M.energy}가 모이는 곳은 딱 한 군데입니다.`,
+      [
+        { x: 50, y: 40, label: `시험체: ${specimen}`, at: 0.6 },
+        { x: 70, y: 62, label: '해석 모드', at: 4.0 },
+      ],
+      [
+        { label: '스캔', unit: '%', min: 0, max: 100 },
+        { label: '확대', unit: 'x', min: 1, max: 12 },
+      ],
+      { from: { r: 7.2, theta: 0.7, phi: 1.25 }, to: { r: 4.6, theta: 1.15, phi: 1.2 } },
+    ),
+    sceneFrom(
+      2, '한계', 0, 0,
+      '설계 범위가 넓어진다',
+      `운전 조건이 넓어지면 ${M.subject}는 계획보다 더 빠르고 오래 버팁니다. ${M.metric}가 한계의 ${limitPct}%를 넘습니다. 이 정도 규모에서는 작은 하중도 더 이상 작지 않습니다.`,
+      [
+        { x: 30, y: 30, label: '계측기 연결 ▲ 실시간', at: 1.2 },
+        { x: 66, y: 70, label: `한계 ${limitPct}%`, at: 5.5 },
+      ],
+      [
+        { label: M.metric, unit: M.unit, min: 0, max: 100 },
+        { label: '하중', unit: '%', min: 0, max: 100 },
+        { label: '속도', unit: 'm/s', min: 0, max: 120 },
+      ],
+      { from: { r: 7.5, theta: -0.6, phi: 1.3 }, to: { r: 6.2, theta: 0.5, phi: 1.15 } },
+    ),
+    sceneFrom(
+      3, '파손', 0, 0,
+      '보이지 않던 곳에서 균열',
+      `그리고 파손. 눈에 먼저 보이는 곳이 아니라 조용한 곳에서 시작됩니다. ${M.part}는 ${years}년을 버텼지만 결국 한계에 닿았습니다. 균열. ${M.metric} ${metricVal} ${M.unit}, 임계값을 훨씬 넘었습니다.`,
+      [
+        { x: 50, y: 38, label: `! 파손 시작점`, at: 2.2 },
+        { x: 24, y: 64, label: '원인 추적 ▸', at: 5.0 },
+        { x: 74, y: 30, label: '응력 집중', at: 7.5 },
+      ],
+      [
+        { label: '경고', unit: '', min: 0, max: 1 },
+        { label: M.metric, unit: M.unit, min: 0, max: 120 },
+        { label: '건전성', unit: '%', min: 0, max: 100 },
+      ],
+      { from: { r: 7.8, theta: 0.3, phi: 1.35 }, to: { r: 3.6, theta: 1.35, phi: 1.1 } },
+    ),
+    sceneFrom(
+      4, '원인', 0, 0,
+      '다시 만들고, 일부러 부순다',
+      `그래서 엔지니어는 다시 만들고 일부러 부러뜨립니다. ${M.rig}가 ${M.specimen}를 수백만 번 반복했습니다. ${cycleText} 번째 사이클, 매번 같은 자리에서 균열이 났습니다. 날카로운 모서리가 ${M.energy}를 한 점에 모으고 있었습니다.`,
+      [
+        { x: 38, y: 28, label: `시험대: ${M.rig}`, at: 1.0 },
+        { x: 60, y: 54, label: `균열 ▸ ${specimen}`, at: 6.5 },
+      ],
+      [
+        { label: '사이클', unit: '만회', min: 0, max: 300 },
+        { label: '하중', unit: M.unit, min: 0, max: 100 },
+        { label: '시험 온도', unit: '°C', min: 15, max: 90 },
+      ],
+      { from: { r: 8.0, theta: -0.4, phi: 1.2 }, to: { r: 5.2, theta: 0.9, phi: 1.25 } },
+      { label: '시험 사이클', unit: '', from: 0, to: failCycle },
+    ),
+    sceneFrom(
+      5, '해결', 0, 0,
+      '하중을 나누는 설계',
+      `해법은 더 강한 재질이 아니라 더 나은 형상이었습니다. 하중을 나누면 파손은 사라집니다. ${M.mechanism}.`,
+      [
+        { x: 50, y: 36, label: '해법 확정', at: 0.8 },
+        { x: 70, y: 62, label: '응력: 분산됨', at: 3.2 },
+        { x: 28, y: 56, label: `안전율 ${limitPct >= 80 ? '2.4' : '3.1'} ▲`, at: 5.6 },
+      ],
+      [
+        { label: '응력 피크', unit: '%', min: 0, max: 100 },
+        { label: '분산도', unit: '%', min: 0, max: 100 },
+        { label: '안전율', unit: 'x', min: 1, max: 4 },
+      ],
+      { from: { r: 8.2, theta: -0.3, phi: 1.3 }, to: { r: 5.8, theta: 0.4, phi: 1.22 } },
+    ),
+  ];
+
+  scenes.forEach((s) => {
+    s.callouts = jitterCallouts(s.callouts, rand);
+  });
+  layoutScenes(scenes);
+
+  return {
     topic: picked,
     title,
-    acts: [
-      {
-        label: '후킹',
-        title,
-        narration: `${title}. 이 부품은 매일 같은 하중을 견딥니다. 문제는 가장 좁은 곳에서 시작됩니다.`,
-      },
-      {
-        label: '한계',
-        title: '설계 범위를 넘는 순간',
-        narration:
-          '운전 조건이 설계 범위를 넘으면 응력이 한 지점에 몰립니다. 하중이 30%만 늘어도 수명은 절반으로 줄어듭니다.',
-      },
-      {
-        label: '파손',
-        title: '균열이 시작되는 곳',
-        narration:
-          '결국 균열이 생깁니다. 눈에 보이지 않는 0.2mm 틈이 반복 하중을 받으며 12만 회 만에 파손으로 이어집니다.',
-      },
-      {
-        label: '원인',
-        title: '재질이 아니라 형상',
-        narration:
-          '원인은 재질이 아니라 형상이었습니다. 날카로운 모서리가 응력을 한 점에 모아 8.5MPa까지 끌어올렸습니다.',
-      },
-      {
-        label: '해결',
-        title: '하중을 나누는 설계',
-        narration:
-          '해법은 더 강한 소재가 아니라 하중을 나누는 설계였습니다. 곡률을 넓히자 응력 집중이 3분의 1로 줄었습니다.',
-      },
-    ],
+    hook: scenes[0].title,
+    part5: scenes[4].title,
+    motif,
+    mode: 'story',
+    scenes,
   };
-  return planToScript(plan);
 }
 
 /**

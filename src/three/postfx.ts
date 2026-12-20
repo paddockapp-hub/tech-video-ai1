@@ -38,7 +38,15 @@ export function createPostFx(
 ): PostFx | null {
   if (!width || !height || width < 1 || height < 1) return null;
   try {
-    const composer = new EffectComposer(renderer);
+    // Multisampled HDR target: post-processing bypasses the canvas MSAA, so
+    // the composer resolves 4x samples itself. Edges stay clean in the export.
+    const ratio = renderer.getPixelRatio();
+    const target = new THREE.WebGLRenderTarget(
+      Math.max(1, Math.round(width * ratio)),
+      Math.max(1, Math.round(height * ratio)),
+      { type: THREE.HalfFloatType, samples: 4 },
+    );
+    const composer = new EffectComposer(renderer, target);
     composer.setSize(width, height);
     composer.addPass(new RenderPass(scene, camera));
 

@@ -102,13 +102,30 @@ async function buildMixedAudio(
 
   if (!music && takes.length === 0) return null;
 
+  // Master chain: clean fade in/out, then a soft limiter so the voice and the
+  // bed never clip the AAC encoder or pump against each other.
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.0001, 0);
+  master.gain.exponentialRampToValueAtTime(1, 0.25);
+  const fadeStart = Math.max(duration - 0.7, 0.6);
+  master.gain.setValueAtTime(1, fadeStart);
+  master.gain.exponentialRampToValueAtTime(0.0001, duration);
+
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -10;
+  limiter.knee.value = 12;
+  limiter.ratio.value = 3.5;
+  limiter.attack.value = 0.004;
+  limiter.release.value = 0.22;
+  master.connect(limiter).connect(ctx.destination);
+
   if (music) {
     // Duck the bed under the voice so the narration stays intelligible.
-    const score = await renderScore(script, duration, takes.length ? 0.3 : 0.42);
+    const score = await renderScore(script, duration, takes.length ? 0.26 : 0.4);
     if (score) {
       const src = ctx.createBufferSource();
       src.buffer = score;
-      src.connect(ctx.destination);
+      src.connect(master);
       src.start(0);
     }
   }
@@ -118,8 +135,8 @@ async function buildMixedAudio(
     src.buffer = take.buffer;
     src.playbackRate.value = take.rate;
     const gain = ctx.createGain();
-    gain.gain.value = 0.92;
-    src.connect(gain).connect(ctx.destination);
+    gain.gain.value = 0.95;
+    src.connect(gain).connect(master);
     src.start(Math.min(take.at, duration));
   }
 
@@ -289,7 +306,7 @@ export async function renderEpisode(
     codec: 'avc1.640028',
     width,
     height,
-    bitrate: 14_000_000,
+    bitrate: 20_000_000,
     framerate: fps,
     avc: { format: 'avc' },
   };
@@ -338,7 +355,7 @@ export async function renderEpisode(
         codec: 'mp4a.40.2',
         sampleRate: SAMPLE_RATE,
         numberOfChannels: 2,
-        bitrate: 160_000,
+        bitrate: 256_000,
       };
       const audioSupport = await AudioEncoder.isConfigSupported(audioConfig);
       if (audioSupport.supported) {
